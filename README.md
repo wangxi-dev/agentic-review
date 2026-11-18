@@ -49,6 +49,10 @@ Both preferences are remembered locally across restarts and repositories. Switch
 
 **Refresh** reloads the file list and current contents; there is no automatic file watching. Git diff shows the net working-tree difference against `HEAD`, not separate staged and unstaged patches, so changes that cancel each other out will not appear. The app does not stage, commit, check out, or modify source files. A rename retains the previous path; deleted files can be read and commented on from the old side.
 
+Drag the divider beside **Files** or **Comments** to resize that panel. Widen Files to read full repository-relative paths, or widen Comments for longer notes. The two small panel buttons beside **Refresh** hide or show each side independently. Hide both for a full-width viewer; use the same buttons to bring them back. Hiding a panel keeps your file selection and unfinished comment. Widths and visibility are remembered locally.
+
+Double-click either divider to restore its default width. With a divider focused, Left/Right moves it, Home/End sets the panel to its minimum/maximum width, and Enter resets it.
+
 ### Reading files
 
 - **Source:** syntax highlighting, line numbers, and inline comments.

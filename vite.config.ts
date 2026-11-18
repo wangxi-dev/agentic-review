@@ -5,7 +5,11 @@ import { readFileSync } from 'node:fs';
 // include this adapter; production still requires Tauri to read repositories.
 export default defineConfig(({ mode }) => ({
   clearScreen: false,
-  server: { host: '127.0.0.1', port: 1420, strictPort: true },
+  server: {
+    host: '127.0.0.1', port: 1420, strictPort: true,
+    // The Windows linker can hold exclusive locks on Cargo outputs during a build.
+    watch: { ignored: ['**/src-tauri/target/**'] },
+  },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
   plugins: mode === 'demo' ? [{
     name: 'fixture-repository',

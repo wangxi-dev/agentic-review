@@ -1,6 +1,7 @@
 import { call, pickFolder, ask, handleClose } from './bridge';
 import { element, canPreview, isImage, renderContent } from './render';
 import { connectAppearanceControls } from './appearance';
+import { connectSidePanels } from './side-panels';
 import { disposePierre, parseDiffRenderer, selectPierre, type DiffRenderer } from './pierre';
 import { connectIcons, fileIcon, icon } from './icons';
 import { fileMatcher, fileStatus } from './files';
@@ -115,7 +116,7 @@ function drawContent(): void {
       anchor = { side: next.side, line: Math.min(anchor.line, next.line), endLine: Math.max(anchor.line, next.line) };
     } else { anchor = next; }
     updateAnchor();
-    draft().focus();
+    if (!$('comments-panel').hidden) draft().focus();
   } });
   updateAnchor();
 }
@@ -168,7 +169,10 @@ function fileButton(file: FileEntry): HTMLButtonElement {
   const marker = element('span', `file-status status-${file.status}`, status.symbol);
   marker.title = status.label;
   marker.setAttribute('aria-label', status.label);
-  button.append(marker, fileIcon(file.path), element('span', 'file-name', file.path.split('/').pop()!));
+  const basenameStart = file.path.lastIndexOf('/') + 1;
+  const name = element('span', 'file-name', file.path.slice(basenameStart));
+  if (basenameStart) name.prepend(element('span', 'file-directory', file.path.slice(0, basenameStart)));
+  button.append(marker, fileIcon(file.path), name);
   const count = documentData?.comments.filter(c => c.path === file.path).length ?? 0;
   if (count) button.append(element('span', 'comment-dot', String(count)));
   button.addEventListener('click', () => void run(async () => { if (await canNavigate()) await openFile(file); }));
@@ -393,6 +397,7 @@ function drawComments(): void {
 }
 
 connectAppearanceControls();
+connectSidePanels();
 connectIcons();
 if (import.meta.env.MODE === 'demo') {
   const banner = element('div', 'demo-banner', 'DEMO · Fixture repository · Comments stay in memory; no files are read or written. Use Renderer to compare Classic and Pierre.');

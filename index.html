@@ -38,15 +38,20 @@
       <button type="submit">Load commit</button>
     </form>
     <span id="context-label" class="muted">A quiet place to review your work.</span>
+    <div class="panel-toggles" role="group" aria-label="Side panels">
+      <button id="files-toggle" type="button" class="panel-toggle" aria-controls="files-panel" aria-expanded="true" aria-label="Hide Files panel" title="Hide Files panel"></button>
+      <button id="comments-toggle" type="button" class="panel-toggle" aria-controls="comments-panel" aria-expanded="true" aria-label="Hide Comments panel" title="Hide Comments panel"></button>
+    </div>
     <button id="refresh" disabled title="Reload files and working-tree content">↻ Refresh</button>
   </section>
   <div class="workspace">
-    <aside class="files-panel" aria-label="Files">
+    <aside id="files-panel" class="files-panel" aria-label="Files">
       <div class="panel-heading"><strong>Files</strong><span id="file-count" class="badge">0</span></div>
       <input id="file-filter" type="search" placeholder="Search files… e.g. *.json" aria-label="Filter files" maxlength="512" title="Search filenames or paths. Use * for any characters and ? for one character." />
       <div id="files"></div>
       <div id="files-note" class="panel-foot">Choose a Git repository to begin.</div>
     </aside>
+    <div id="files-splitter" class="panel-splitter" role="separator" tabindex="0" aria-label="Resize Files panel" aria-orientation="vertical" aria-controls="files-panel" title="Drag to resize Files. Use Left or Right to adjust; double-click or press Enter to reset."></div>
     <main class="viewer-panel">
       <div class="viewer-toolbar"><span id="file-path">Review workspace</span><div id="view-tabs" class="mode-switch small"></div></div>
       <div id="file-meta" class="file-meta" hidden></div>
@@ -54,7 +59,8 @@
         <div class="welcome"><span class="welcome-icon">ar</span><h1>Your code. Your review.</h1><p>Open a Git repository to explore changes,<br>read a commit, or review the whole folder.</p><button id="welcome-open" class="primary">Choose repository…</button><p class="hint">Or launch <code>agentic-review.exe [path]</code></p><div class="welcome-features"><span>Syntax-highlighted source</span><span>Documents & image previews</span><span>Comments saved locally</span></div></div>
       </div>
     </main>
-    <aside class="comments-panel" aria-label="Comments">
+    <div id="comments-splitter" class="panel-splitter" role="separator" tabindex="0" aria-label="Resize Comments panel" aria-orientation="vertical" aria-controls="comments-panel" title="Drag to resize Comments. Use Left or Right to adjust; double-click or press Enter to reset."></div>
+    <aside id="comments-panel" class="comments-panel" aria-label="Comments">
       <div class="panel-heading"><strong>Comments</strong><span id="comment-count" class="badge">0</span><select id="comment-scope" aria-label="Comment scope"><option value="file">This file</option><option value="all">All comments</option></select></div>
       <form id="comment-form">
         <div class="anchor-row"><span id="anchor-label">File-level comment</span><button id="clear-anchor" type="button" title="Clear line selection">×</button></div>
