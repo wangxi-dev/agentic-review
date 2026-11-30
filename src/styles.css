@@ -225,9 +225,7 @@ diffs-container.pierre-view { display: block; }
 .file.active { background: var(--selected); border-color: var(--border-strong); color: var(--selected-ink); box-shadow: inset 3px 0 var(--accent); }
 .file:hover { background: var(--hover); }
 .file-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
-.file-directory { display: none; }
 @container files (min-width: 320px) {
-  .file-directory { display: inline; color: var(--muted); }
   .file-name { white-space: normal; overflow-wrap: anywhere; }
 }
 .file-status { font: 700 .933rem Consolas, monospace; color: var(--muted); min-width: 12px; }

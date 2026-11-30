@@ -171,7 +171,6 @@ function fileButton(file: FileEntry): HTMLButtonElement {
   marker.setAttribute('aria-label', status.label);
   const basenameStart = file.path.lastIndexOf('/') + 1;
   const name = element('span', 'file-name', file.path.slice(basenameStart));
-  if (basenameStart) name.prepend(element('span', 'file-directory', file.path.slice(0, basenameStart)));
   button.append(marker, fileIcon(file.path), name);
   const count = documentData?.comments.filter(c => c.path === file.path).length ?? 0;
   if (count) button.append(element('span', 'comment-dot', String(count)));
