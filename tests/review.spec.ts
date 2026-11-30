@@ -59,6 +59,7 @@ test('LF versus CRLF keeps context lines and shows only the real change with ASC
   await expect(page.locator('#anchor-label')).toHaveText('Old line 3');
   await page.getByRole('button', { name: 'new line 3', exact: true }).click();
   await expect(page.locator('#anchor-label')).toHaveText('New line 3');
+  await expect(page.locator('[data-path="docs/readme.md"] .file-name')).toHaveText('readme.md');
   await expect(page.locator('[data-path="docs/readme.md"] .file-status')).toHaveText('+');
   await expect(page.locator('[data-path="gone.ts"] .file-status')).toHaveText('-');
   await expect(page.locator('[data-path="scratch.txt"] .file-status')).toHaveText('+');
