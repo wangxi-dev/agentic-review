@@ -10,7 +10,7 @@ window.testCalls = [];
 export async function call(command, args = {}) {
   window.testCalls.push({ command, args: structuredClone(args) });
   if (command === 'startup_path') return new URLSearchParams(location.search).get('startup') ? root : null;
-  if (command === 'open_repository') return { root, document: structuredClone(saved) };
+  if (command === 'open_repository') return { root, initialFile: new URLSearchParams(location.search).get('file'), document: structuredClone(saved) };
   if (command === 'list_commits') return [{ hash, subject: 'Fixture commit', author: 'Reviewer', date: '2026-10-30' }];
   const folderFiles = [
     'src/main.ts', 'docs/readme.md', 'examples/page.html',

@@ -44,8 +44,7 @@ fn resolve_startup_path(argument: Option<std::ffi::OsString>) -> Option<String> 
 
 #[tauri::command]
 async fn open_repository(state: State<'_, AppState>, path: String) -> Result<Opened> {
-    let repo = Repository::open(&path)?;
-    let opened = repo.opened()?;
+    let (repo, opened) = Repository::open_target(&path)?;
     *state.0.lock().map_err(|e| e.to_string())? = Some(repo);
     Ok(opened)
 }

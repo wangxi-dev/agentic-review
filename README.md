@@ -17,6 +17,8 @@ From the directory containing the extracted executable, you can also open a repo
 .\agentic-review.exe .
 ```
 
+Pass a file instead of a folder to select it in Full folder mode, for example `agentic-review "docs/diagram.png"` or `agentic-review "src/main.ts"`. Relative files resolve from the launching directory. The file must belong to a Git working tree.
+
 The second command reviews the current directory, which must be inside a Git working tree. If the executable is elsewhere, use its full path, for example `& "C:\Apps\agentic-review.exe" "C:\work\my-repository"`. Relative repository paths are resolved from the process's current working directory; omitting the path also reviews that directory.
 
 With the executable's folder on your user `PATH`, launch it from any terminal or agent:

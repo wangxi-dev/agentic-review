@@ -10,6 +10,15 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/src/bridge.ts', route => route.fulfill({ contentType: 'application/javascript', body: bridge }));
 });
 
+for (const path of ['src/main.ts', 'images/sample.png']) {
+  test(`file launch selects ${path} in full folder`, async ({ page }) => {
+    await page.goto('/?startup=1&file=' + encodeURIComponent(path));
+    await expect(page.locator('#file-path')).toHaveText(path);
+    await expect(page.getByRole('button', { name: 'Full folder', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator(path.endsWith('.png') ? '#content img' : '#content .code-line').first()).toBeVisible();
+  });
+}
+
 async function open(page: import('@playwright/test').Page) {
   await page.goto('/?startup=1');
   await expect(page.locator('#file-path')).toHaveText('src/main.ts');

@@ -328,7 +328,8 @@ async function openRepository(path: string): Promise<void> {
   $('save-status').textContent = `${opened.document.comments.length} saved comment(s) loaded · autosave on changes`;
   $<HTMLInputElement>('file-filter').value = '';
   $<HTMLInputElement>('revision').value = 'HEAD';
-  await loadSnapshot();
+  await loadSnapshot(opened.initialFile ? 'folder' : 'diff');
+  if (opened.initialFile) await openFile({ path: opened.initialFile, oldPath: null, status: '' });
   await refreshCommits();
 }
 const chooseFolder = () => void run(async () => { const path = await pickFolder(); if (path) await openRepository(path); });

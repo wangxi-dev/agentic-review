@@ -62,6 +62,7 @@ pub struct Document {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Opened {
+    pub initial_file: Option<String>,
     pub root: String,
     pub document: Document,
 }
@@ -224,6 +225,20 @@ impl Repository {
         }
     }
 
+    pub fn open_target(path: &str) -> Result<(Self, Opened)> {
+        let target = fs::canonicalize(path).map_err(|e| format!("Cannot open target: {e}"))?;
+        let folder = if target.is_file() { target.parent().ok_or("Missing parent folder")? } else { &target };
+        let repo = Self::open(folder.to_str().ok_or("Invalid path encoding")?)?;
+        let mut opened = repo.opened()?;
+        if target.is_file() {
+            let rel = target.strip_prefix(&repo.root).map_err(|_| "File outside repository")?;
+            let rel = rel.to_str().ok_or("Invalid path encoding")?.replace(std::path::MAIN_SEPARATOR, "/");
+            repo.safe_disk_path(&rel)?;
+            opened.initial_file = Some(rel);
+        }
+        Ok((repo, opened))
+    }
+
     pub fn opened(&self) -> Result<Opened> {
         let path = self.root.join(JSON_FILE);
         let document = if path.try_exists().map_err(|e| e.to_string())? {
@@ -246,6 +261,7 @@ impl Repository {
             }
         };
         Ok(Opened {
+            initial_file: None,
             root: self.root_string(),
             document,
         })

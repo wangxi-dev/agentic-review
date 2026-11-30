@@ -91,6 +91,20 @@ impl Fixture {
 }
 
 #[test]
+fn launch_target_selects_nested_files_but_not_directories() {
+    let f = Fixture::new();
+    let rel = "docs/flight image.png";
+    f.write(rel, "example");
+    let target = f.dir.path().join(rel);
+    let (_, file) = Repository::open_target(target.to_str().unwrap()).unwrap();
+    assert_eq!(file.root, f.repo.root_string());
+    assert_eq!(file.initial_file.as_deref(), Some(rel));
+    let (_, dir) = Repository::open_target(target.parent().unwrap().to_str().unwrap()).unwrap();
+    assert!(dir.initial_file.is_none());
+    assert!(Repository::open_target(target.with_extension("missing").to_str().unwrap()).is_err());
+}
+
+#[test]
 fn diff_combines_staged_unstaged_untracked_and_deleted() {
     let f = Fixture::new();
     f.write("staged.ts", "before\n");
