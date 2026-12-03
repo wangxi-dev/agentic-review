@@ -33,6 +33,7 @@
       <button data-mode="folder" disabled>Full folder</button>
     </div>
     <form id="revision-form" hidden>
+      <select id="commit-select" aria-label="Recent commits" hidden></select>
       <input id="revision" aria-label="Commit revision" placeholder="Commit hash, branch, or tag" value="HEAD" list="commits" />
       <datalist id="commits"></datalist>
       <button type="submit">Load commit</button>
@@ -56,7 +57,7 @@
       <div class="viewer-toolbar"><span id="file-path">Review workspace</span><div id="view-tabs" class="mode-switch small"></div></div>
       <div id="file-meta" class="file-meta" hidden></div>
       <div id="content">
-        <div class="welcome"><span class="welcome-icon">ar</span><h1>Your code. Your review.</h1><p>Open a Git repository to explore changes,<br>read a commit, or review the whole folder.</p><button id="welcome-open" class="primary">Choose repository…</button><p class="hint">Or launch <code>agentic-review.exe [path]</code></p><div class="welcome-features"><span>Syntax-highlighted source</span><span>Documents & image previews</span><span>Comments saved locally</span></div></div>
+        <div class="welcome"><span class="welcome-icon">ar</span><h1>Your code. Your review.</h1><p>Open a Git repository to explore changes,<br>read a commit, or review the whole folder.</p><button id="welcome-open" class="primary">Choose repository…</button><p class="hint">Or launch <code>agentic-review.exe [path]</code></p><div class="welcome-features"><span>Syntax-highlighted source</span><span>Documents & image previews</span><span>Temporary session comments</span></div></div>
       </div>
     </main>
     <div id="comments-splitter" class="panel-splitter" role="separator" tabindex="0" aria-label="Resize Comments panel" aria-orientation="vertical" aria-controls="comments-panel" title="Drag to resize Comments. Use Left or Right to adjust; double-click or press Enter to reset."></div>
@@ -71,7 +72,7 @@
       <div class="panel-foot">Click a line, then shift-click for a range.<br>Click Markdown blocks or select HTML preview text to comment.</div>
     </aside>
   </div>
-  <footer><span id="save-status" role="status">Local only · No server or account needed</span><span id="export-location">JSON + Markdown · saved to repository root</span></footer>
+  <footer><span id="save-status" role="status">Local only · No server or account needed</span><span id="export-location">JSON + Markdown · temporary session files (cleared on exit)</span></footer>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

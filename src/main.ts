@@ -2,7 +2,7 @@ import { call, pickFolder, ask, handleClose } from './bridge';
 import { element, canPreview, isImage, renderContent } from './render';
 import { connectAppearanceControls } from './appearance';
 import { connectSidePanels } from './side-panels';
-import { disposePierre, parseDiffRenderer, selectPierre, type DiffRenderer } from './pierre';
+import { disposePierre, parseDiffStyle, selectPierre, type DiffStyle } from './pierre';
 import { connectIcons, fileIcon, icon } from './icons';
 import { fileMatcher, fileStatus } from './files';
 import { anchorLabel, contextLabel, sameContext } from './types';
@@ -15,8 +15,10 @@ let snapshot: Snapshot | null = null;
 let selected: FileEntry | null = null;
 let content: FileContent | null = null;
 let view: View = 'source';
-let renderer: DiffRenderer = 'classic';
-try { renderer = parseDiffRenderer(localStorage.getItem('agentic-review.diff-renderer')); } catch { /* Session defaults. */ }
+let diffStyle: DiffStyle = 'unified';
+try {
+  diffStyle = parseDiffStyle(localStorage.getItem('agentic-review.diff-style') ?? localStorage.getItem('agentic-review.diff-renderer'));
+} catch { /* Session defaults. */ }
 let anchor: Anchor = { side: 'new', line: null, endLine: null };
 let editing: string | null = null;
 let busy = false;
@@ -49,7 +51,7 @@ function controls(): void {
     button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
   });
   $('revision-form').hidden = mode !== 'commit';
-  $('revision-form').querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button').forEach(node => { node.disabled = busy; });
+  $('revision-form').querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('input,button,select').forEach(node => { node.disabled = busy; });
   draft().disabled = busy || !selected;
   $('add-comment').toggleAttribute('disabled', busy || !selected);
   $('add-comment').textContent = editing ? 'Save edit' : 'Add comment';
@@ -67,6 +69,12 @@ async function run(action: () => Promise<void>): Promise<void> {
 }
 async function persist(showPaths = false): Promise<void> {
   if (!documentData) return;
+  if (import.meta.env.MODE === 'web' && showPaths) {
+    const { downloadComments } = await import('./web-bridge');
+    downloadComments('md');
+    $('save-status').textContent = `Downloaded ${documentData.comments.length} comment(s) · Markdown`;
+    return;
+  }
   $('save-status').textContent = 'Saving comments…';
   try {
     const paths = await call<string[]>('save_comments', { document: documentData });
@@ -78,7 +86,7 @@ async function persist(showPaths = false): Promise<void> {
     $('export-location').title = paths.join('\n');
     if (showPaths) $('export-result').hidden = false;
     dirty = false;
-    $('save-status').textContent = `Saved ${documentData.comments.length} comment(s) · JSON + Markdown`;
+    $('save-status').textContent = `Saved ${documentData.comments.length} comment(s) · temporary JSON + Markdown`;
   } catch (error) {
     dirty = true;
     $('save-status').textContent = 'Not saved · use Export comments to retry';
@@ -110,7 +118,7 @@ function currentComments(): ReviewComment[] {
 }
 function drawContent(): void {
   if (!selected || !content || !activeContext) return;
-  renderContent($('content'), { path: selected.path, view, renderer, content, comments: currentComments(), onAnchor: (next, shift) => {
+  renderContent($('content'), { path: selected.path, view, diffStyle, content, comments: currentComments(), onAnchor: (next, shift) => {
     if (editing) return;
     if (shift && anchor.line !== null && next.line !== null && anchor.side === next.side) {
       anchor = { side: next.side, line: Math.min(anchor.line, next.line), endLine: Math.max(anchor.line, next.line) };
@@ -136,18 +144,18 @@ function drawTabs(): void {
     tabs.append(button);
   }
   if (view === 'diff' && !isImage(selected.path)) {
-    const label = element('label', 'renderer-control', 'Renderer');
+    const label = element('label', 'renderer-control', 'Layout');
     const select = element('select');
-    select.setAttribute('aria-label', 'Diff renderer');
-    for (const [value, text] of [['classic', 'Classic'], ['pierre-unified', 'Pierre · Unified'], ['pierre-split', 'Pierre · Split']]) {
+    select.setAttribute('aria-label', 'Diff layout');
+    for (const [value, text] of [['unified', 'Unified'], ['split', 'Split']]) {
       const option = element('option', '', text);
       option.value = value;
       select.append(option);
     }
-    select.value = renderer;
+    select.value = diffStyle;
     select.addEventListener('change', () => {
-      renderer = parseDiffRenderer(select.value);
-      try { localStorage.setItem('agentic-review.diff-renderer', renderer); } catch { /* Session-only preference. */ }
+      diffStyle = parseDiffStyle(select.value);
+      try { localStorage.setItem('agentic-review.diff-style', diffStyle); } catch { /* Session-only preference. */ }
       drawContent();
     });
     label.append(select);
@@ -293,6 +301,10 @@ async function loadSnapshot(nextMode = mode): Promise<void> {
   expandedFolders.clear();
   snapshot = next;
   mode = nextMode;
+  if (mode === 'commit' && next.context.revision) {
+    const select = $<HTMLSelectElement>('commit-select');
+    if ([...select.options].some(option => option.value === next.context.revision)) select.value = next.context.revision;
+  }
   $('context-label').textContent = contextLabel(next.context);
   $('files-note').textContent = mode === 'folder' ? 'Expand folders to load · search all filenames · * and ? wildcards' : mode === 'commit' ? 'Committed snapshot · first-parent comparison' : 'Staged + unstaged + untracked · vs HEAD';
   clearFile(next.files.length ? 'Select a file to begin reviewing.' : mode === 'diff' ? 'Nothing to review — your working tree is clean.' : 'No files in this review.');
@@ -310,6 +322,16 @@ async function refreshCommits(): Promise<void> {
     option.label = `${commit.hash.slice(0, 8)} · ${commit.subject} · ${commit.author} · ${commit.date.slice(0, 10)}`;
     return option;
   }));
+  const select = $<HTMLSelectElement>('commit-select');
+  select.replaceChildren(...commits.map(commit => {
+    const option = element('option', '', `${commit.hash.slice(0, 8)} · ${commit.subject} (${commit.author}, ${commit.date.slice(0, 10)})`);
+    option.value = commit.hash;
+    return option;
+  }));
+  select.hidden = !commits.length;
+  if (snapshot?.context.mode === 'commit' && snapshot.context.revision && commits.some(commit => commit.hash === snapshot!.context.revision)) {
+    select.value = snapshot.context.revision;
+  }
 }
 async function openRepository(path: string): Promise<void> {
   if (!(await canNavigate())) return;
@@ -322,9 +344,16 @@ async function openRepository(path: string): Promise<void> {
   $('root').textContent = opened.root;
   $('root').title = opened.root;
   $('export-result').hidden = true;
-  $('export-location').textContent = `${opened.root.replace(/[\\/]$/, '')}${opened.root.includes('\\') ? '\\' : '/'}agentic-review.comments.md`;
-  $('export-location').title = $('export-location').textContent ?? '';
-  $('save-status').textContent = `${opened.document.comments.length} saved comment(s) loaded · autosave on changes`;
+  if (import.meta.env.MODE === 'web') {
+    $('export-location').textContent = 'Browser memory · Copy or download comments before leaving';
+    $('export-location').title = $('export-location').textContent;
+    $('save-status').textContent = 'Browser sandbox · comments stay in memory';
+  } else {
+    const separator = opened.tempDir.includes('\\') ? '\\' : '/';
+    $('export-location').textContent = `${opened.tempDir.replace(/[\\/]$/, '')}${separator}agentic-review.comments.md`;
+    $('export-location').title = `${$('export-location').textContent} (cleared on shutdown)`;
+    $('save-status').textContent = 'Temporary session · comments cleared on exit';
+  }
   $<HTMLInputElement>('file-filter').value = '';
   $<HTMLInputElement>('revision').value = 'HEAD';
   await loadSnapshot(opened.initialFile ? 'folder' : 'diff');
@@ -399,9 +428,21 @@ function drawComments(): void {
 connectAppearanceControls();
 connectSidePanels();
 connectIcons();
-if (import.meta.env.MODE === 'demo') {
-  const banner = element('div', 'demo-banner', 'DEMO · Fixture repository · Comments stay in memory; no files are read or written. Use Renderer to compare Classic and Pierre.');
-  document.querySelector('.repository-bar')!.after(banner);
+if (import.meta.env.MODE === 'web') {
+  void import('./web-mode').then(({ mountWebMode }) => {
+    mountWebMode(async () => {
+      await run(async () => {
+        if (mode !== 'diff') await loadSnapshot('diff');
+        const target = snapshot?.files.find(file => file.path === 'markdown/compare.md');
+        if (target) {
+          await openFile(target);
+          view = 'diff';
+          drawTabs();
+          drawContent();
+        }
+      });
+    });
+  });
 }
 $('open-folder').addEventListener('click', chooseFolder);
 $('welcome-open').addEventListener('click', chooseFolder);
@@ -452,6 +493,19 @@ document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(button => {
 $('revision-form').addEventListener('submit', event => {
   event.preventDefault();
   void run(async () => { if (await canNavigate()) await loadSnapshot('commit'); });
+});
+$('commit-select').addEventListener('change', () => {
+  const select = $<HTMLSelectElement>('commit-select');
+  if (!select.value) return;
+  const previousRevision = snapshot?.context.revision ?? '';
+  void run(async () => {
+    if (!(await canNavigate())) {
+      if (previousRevision) select.value = previousRevision;
+      return;
+    }
+    $<HTMLInputElement>('revision').value = select.value;
+    await loadSnapshot('commit');
+  });
 });
 $('comment-form').addEventListener('submit', event => {
   event.preventDefault();

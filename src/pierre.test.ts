@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { processFile } from '@pierre/diffs';
 import { reviewPatch } from './diff';
-import { parseDiffRenderer, pierreEligible, pierreMetadata } from './pierre';
+import { parseDiffStyle, pierreEligible, pierreMetadata } from './pierre';
 import type { FileContent } from './types';
 
 const content = (old: string | null, next: string | null): FileContent => ({
@@ -11,10 +11,12 @@ const parse = (old: string | null, next: string | null, path = 'test.ts') =>
   pierreMetadata(processFile, path, content(old, next), reviewPatch(path, old ?? '', next ?? '')!);
 
 describe('Pierre adapter', () => {
-  it('keeps the conservative default and validates stored preferences', () => {
-    expect(parseDiffRenderer(null)).toBe('classic');
-    expect(parseDiffRenderer('invalid')).toBe('classic');
-    expect(parseDiffRenderer('pierre-split')).toBe('pierre-split');
+  it('defaults to unified and validates stored layout preferences', () => {
+    expect(parseDiffStyle(null)).toBe('unified');
+    expect(parseDiffStyle('invalid')).toBe('unified');
+    expect(parseDiffStyle('classic')).toBe('unified');
+    expect(parseDiffStyle('split')).toBe('split');
+    expect(parseDiffStyle('pierre-split')).toBe('split');
   });
   it('bounds both character count and combined source line count', () => {
     expect(pierreEligible('a', 'b')).toBe(true);

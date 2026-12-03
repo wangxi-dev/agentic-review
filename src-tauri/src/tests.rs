@@ -393,35 +393,46 @@ fn binary_large_and_non_utf8_files_have_explicit_notices() {
 }
 
 #[test]
-fn comments_round_trip_all_contexts_and_both_exports_replace_existing_files() {
+fn comments_save_to_temp_files_leave_repo_clean_and_clear_on_drop() {
     let f = Fixture::new();
     let mut doc = f.document();
+    let temp_dir = f.repo.temp_dir_path().to_path_buf();
     let paths = f.repo.save(&doc).unwrap();
     assert_eq!(
         paths[0],
-        Path::new(&doc.root).join(JSON_FILE).display().to_string()
+        Path::new(&f.repo.temp_dir_string())
+            .join(JSON_FILE)
+            .display()
+            .to_string()
     );
     assert_eq!(
         paths[1],
-        Path::new(&doc.root)
+        Path::new(&f.repo.temp_dir_string())
             .join(MARKDOWN_FILE)
             .display()
             .to_string()
     );
+    assert!(!f.dir.path().join(JSON_FILE).exists());
+    assert!(!f.dir.path().join(MARKDOWN_FILE).exists());
     doc.comments[0].text = "Revised\n```\n<literal>\n```".into();
     doc.comments[0].status = "resolved".into();
     f.repo.save(&doc).unwrap();
-    let loaded = f.repo.opened().unwrap();
-    assert_eq!(loaded.document.comments[0].text, doc.comments[0].text);
-    assert_eq!(loaded.document.comments[0].side, "old");
-    let md = fs::read_to_string(f.dir.path().join(MARKDOWN_FILE)).unwrap();
+    let saved_json: Document =
+        serde_json::from_slice(&fs::read(temp_dir.join(JSON_FILE)).unwrap()).unwrap();
+    assert_eq!(saved_json.comments[0].text, doc.comments[0].text);
+    assert_eq!(saved_json.comments[0].side, "old");
+    let md = fs::read_to_string(temp_dir.join(MARKDOWN_FILE)).unwrap();
     assert!(md.contains("````text\nRevised"));
     assert!(md.contains("L2–L4"));
     assert!(md.contains("Status: resolved"));
     assert!(f.repo.snapshot(Mode::Diff, None).unwrap().files.is_empty());
     doc.comments.clear();
     f.repo.save(&doc).unwrap();
-    assert!(f.repo.opened().unwrap().document.comments.is_empty());
+    let cleared: Document =
+        serde_json::from_slice(&fs::read(temp_dir.join(JSON_FILE)).unwrap()).unwrap();
+    assert!(cleared.comments.is_empty());
+    drop(f);
+    assert!(!temp_dir.exists());
 }
 
 #[test]
@@ -435,13 +446,14 @@ fn html_selection_round_trips_and_markdown_rendering_does_not_write_files() {
     let markdown = render_markdown(&doc);
     assert!(markdown.contains("HTML selection (old)"));
     assert!(markdown.contains("Selected HTML text:\n\n````text\nHeading <literal>"));
+    assert!(!f.repo.temp_dir_path().join(JSON_FILE).exists());
+    assert!(!f.repo.temp_dir_path().join(MARKDOWN_FILE).exists());
+    f.repo.save(&doc).unwrap();
+    let saved_json: Document =
+        serde_json::from_slice(&fs::read(f.repo.temp_dir_path().join(JSON_FILE)).unwrap()).unwrap();
+    assert_eq!(saved_json.comments[0].quote, doc.comments[0].quote);
     assert!(!f.dir.path().join(JSON_FILE).exists());
     assert!(!f.dir.path().join(MARKDOWN_FILE).exists());
-    f.repo.save(&doc).unwrap();
-    assert_eq!(
-        f.repo.opened().unwrap().document.comments[0].quote,
-        doc.comments[0].quote
-    );
     // Existing schema-v1 stores do not need a migration.
     let mut json = serde_json::to_value(&doc).unwrap();
     json["comments"][0].as_object_mut().unwrap().remove("quote");
@@ -454,10 +466,11 @@ fn html_selection_round_trips_and_markdown_rendering_does_not_write_files() {
 }
 
 #[test]
-fn invalid_comment_store_is_not_silently_overwritten() {
+fn opening_repo_ignores_local_comment_files_and_validates_on_save() {
     let f = Fixture::new();
     f.write(JSON_FILE, "not json");
-    assert!(f.repo.opened().is_err());
+    let opened = f.repo.opened().unwrap();
+    assert!(opened.document.comments.is_empty());
     assert_eq!(
         fs::read_to_string(f.dir.path().join(JSON_FILE)).unwrap(),
         "not json"
@@ -474,15 +487,7 @@ fn invalid_comment_store_is_not_silently_overwritten() {
 }
 
 #[test]
-fn refuses_to_replace_directory_with_exports() {
-    let f = Fixture::new();
-    fs::create_dir(f.dir.path().join(MARKDOWN_FILE)).unwrap();
-    assert!(f.repo.save(&f.document()).is_err());
-    assert!(!f.dir.path().join(JSON_FILE).exists());
-}
-
-#[test]
-fn symlinks_cannot_read_or_overwrite_outside_repository() {
+fn symlinks_cannot_read_outside_repository_and_save_does_not_touch_repo_root() {
     let f = Fixture::new();
     let outside = tempfile::tempdir().unwrap();
     let target = outside.path().join("private");
@@ -501,7 +506,7 @@ fn symlinks_cannot_read_or_overwrite_outside_repository() {
     assert!(file.new.is_none());
     assert!(file.new_notice.unwrap().contains("Symbolic"));
     fs::rename(f.dir.path().join("link"), f.dir.path().join(JSON_FILE)).unwrap();
-    assert!(f.repo.save(&f.document()).is_err());
+    f.repo.save(&f.document()).unwrap();
     assert_eq!(fs::read_to_string(target).unwrap(), "private");
 }
 

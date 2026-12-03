@@ -6,6 +6,7 @@ use std::{
     io::Write,
     path::{Component, Path, PathBuf},
     process::{Command, Output},
+    sync::Arc,
 };
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -64,6 +65,7 @@ pub struct Document {
 pub struct Opened {
     pub initial_file: Option<String>,
     pub root: String,
+    pub temp_dir: String,
     pub document: Document,
 }
 
@@ -126,6 +128,7 @@ impl ContentPart {
 #[derive(Clone)]
 pub struct Repository {
     pub root: PathBuf,
+    temp_dir: Arc<tempfile::TempDir>,
 }
 
 fn output(root: &Path, args: &[&str]) -> Result<Output> {
@@ -203,6 +206,15 @@ fn validate_context(context: &Context) -> Result<()> {
     Ok(())
 }
 
+fn clean_display_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if let Some(unc) = text.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{unc}")
+    } else {
+        text.strip_prefix("\\\\?\\").unwrap_or(&text).to_owned()
+    }
+}
+
 impl Repository {
     pub fn open(path: &str) -> Result<Self> {
         let path = fs::canonicalize(path).map_err(|e| format!("Cannot open folder: {e}"))?;
@@ -212,27 +224,46 @@ impl Repository {
         let root = text(git(&path, &["rev-parse", "--show-toplevel"])?)?;
         let root = fs::canonicalize(root.trim_end_matches(['\r', '\n']))
             .map_err(|e| format!("Cannot open Git root: {e}"))?;
-        Ok(Self { root })
+        let temp_dir = tempfile::Builder::new()
+            .prefix("agentic-review-session-")
+            .tempdir()
+            .map_err(|e| format!("Cannot create temporary comments directory: {e}"))?;
+        Ok(Self {
+            root,
+            temp_dir: Arc::new(temp_dir),
+        })
     }
 
     pub fn root_string(&self) -> String {
         // Avoid the Windows verbatim path prefix in the UI and exported documents.
-        let root = self.root.to_string_lossy();
-        if let Some(unc) = root.strip_prefix("\\\\?\\UNC\\") {
-            format!("\\\\{unc}")
-        } else {
-            root.strip_prefix("\\\\?\\").unwrap_or(&root).to_owned()
-        }
+        clean_display_path(&self.root)
+    }
+
+    pub fn temp_dir_path(&self) -> &Path {
+        self.temp_dir.path()
+    }
+
+    pub fn temp_dir_string(&self) -> String {
+        clean_display_path(self.temp_dir.path())
     }
 
     pub fn open_target(path: &str) -> Result<(Self, Opened)> {
         let target = fs::canonicalize(path).map_err(|e| format!("Cannot open target: {e}"))?;
-        let folder = if target.is_file() { target.parent().ok_or("Missing parent folder")? } else { &target };
+        let folder = if target.is_file() {
+            target.parent().ok_or("Missing parent folder")?
+        } else {
+            &target
+        };
         let repo = Self::open(folder.to_str().ok_or("Invalid path encoding")?)?;
         let mut opened = repo.opened()?;
         if target.is_file() {
-            let rel = target.strip_prefix(&repo.root).map_err(|_| "File outside repository")?;
-            let rel = rel.to_str().ok_or("Invalid path encoding")?.replace(std::path::MAIN_SEPARATOR, "/");
+            let rel = target
+                .strip_prefix(&repo.root)
+                .map_err(|_| "File outside repository")?;
+            let rel = rel
+                .to_str()
+                .ok_or("Invalid path encoding")?
+                .replace(std::path::MAIN_SEPARATOR, "/");
             repo.safe_disk_path(&rel)?;
             opened.initial_file = Some(rel);
         }
@@ -240,29 +271,16 @@ impl Repository {
     }
 
     pub fn opened(&self) -> Result<Opened> {
-        let path = self.root.join(JSON_FILE);
-        let document = if path.try_exists().map_err(|e| e.to_string())? {
-            self.safe_disk_path(JSON_FILE)?;
-            let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
-            if meta.len() > MAX_COMMENTS {
-                return Err("Comment file exceeds the 20 MiB limit.".into());
-            }
-            let mut doc: Document = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
-                .map_err(|e| format!("Cannot load {JSON_FILE}: {e}. Fix or rename it before opening; it will not be overwritten."))?;
-            validate_document(&doc)?;
-            doc.root = self.root_string(); // A repository may have moved.
-            doc
-        } else {
-            Document {
-                schema_version: 1,
-                root: self.root_string(),
-                updated_at: String::new(),
-                comments: vec![],
-            }
+        let document = Document {
+            schema_version: 1,
+            root: self.root_string(),
+            updated_at: String::new(),
+            comments: vec![],
         };
         Ok(Opened {
             initial_file: None,
             root: self.root_string(),
+            temp_dir: self.temp_dir_string(),
             document,
         })
     }
@@ -720,7 +738,7 @@ impl Repository {
 
     pub fn save(&self, document: &Document) -> Result<Vec<String>> {
         if document.root != self.root_string() {
-            return Err("Repository changed; refusing to save comments to another folder.".into());
+            return Err("Repository changed; refusing to save comments for another folder.".into());
         }
         validate_document(document)?;
         let mut json = serde_json::to_vec_pretty(document).map_err(|e| e.to_string())?;
@@ -729,36 +747,25 @@ impl Repository {
             return Err("Comments exceed the 20 MiB limit.".into());
         }
         let markdown = render_markdown(document);
-        // Validate BOTH destinations before writing either one.
-        for name in [JSON_FILE, MARKDOWN_FILE] {
-            let path = self.safe_disk_path(name)?;
-            if path.exists() && !path.is_file() {
-                return Err(format!("{name} is not a regular file."));
-            }
-        }
+        let dir = self.temp_dir_path();
         for (name, bytes) in [
             (JSON_FILE, json.as_slice()),
             (MARKDOWN_FILE, markdown.as_bytes()),
         ] {
             let mut temp = tempfile::Builder::new()
                 .prefix(".agentic-review-export-")
-                .tempfile_in(&self.root)
-                .map_err(|e| format!("Cannot create comments in the repository root: {e}"))?;
+                .tempfile_in(dir)
+                .map_err(|e| format!("Cannot create temporary comments file: {e}"))?;
             temp.write_all(bytes)
                 .and_then(|_| temp.as_file().sync_all())
                 .map_err(|e| e.to_string())?;
-            temp.persist(self.root.join(name))
+            temp.persist(dir.join(name))
                 .map_err(|e| format!("Cannot save {name}: {e}"))?;
         }
+        let display_dir = PathBuf::from(self.temp_dir_string());
         Ok(vec![
-            PathBuf::from(self.root_string())
-                .join(JSON_FILE)
-                .display()
-                .to_string(),
-            PathBuf::from(self.root_string())
-                .join(MARKDOWN_FILE)
-                .display()
-                .to_string(),
+            display_dir.join(JSON_FILE).display().to_string(),
+            display_dir.join(MARKDOWN_FILE).display().to_string(),
         ])
     }
 }

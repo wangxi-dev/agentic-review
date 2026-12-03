@@ -3,7 +3,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { normalizeDiffText, reviewPatch } from './diff';
 import { prettyJson } from './files';
-import { disposePierre, pierreEligible, renderPierre, type DiffRenderer } from './pierre';
+import { disposePierre, pierreEligible, renderPierre, type DiffStyle } from './pierre';
 import type { Anchor, FileContent, ReviewComment, View } from './types';
 
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
@@ -47,7 +47,7 @@ export function highlightedLines(source: string, path: string): string[] {
 interface RenderOptions {
   path: string;
   view: View;
-  renderer?: DiffRenderer;
+  diffStyle?: DiffStyle;
   content: FileContent;
   comments: ReviewComment[];
   onAnchor: (anchor: Anchor, shift: boolean) => void;
@@ -99,13 +99,6 @@ function renderLines(host: HTMLElement, rows: { old: number | null; new: number 
   }
   host.append(table);
   if (rows.length > 20000) host.append(element('div', 'notice', 'Preview truncated at 20,000 rows. The file itself has not been changed.'));
-}
-
-export function sanitizedMarkdown(source: string): string {
-  return DOMPurify.sanitize(marked.parse(source, { async: false }), {
-    FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'video', 'audio'],
-    FORBID_ATTR: ['style', 'id', 'name', 'srcset'],
-  });
 }
 
 export function htmlDocument(source: string): string {
@@ -252,6 +245,30 @@ function renderImages(host: HTMLElement, options: RenderOptions): void {
   host.append(layout);
 }
 
+function renderFallbackDiff(
+  host: HTMLElement,
+  patch: NonNullable<ReturnType<typeof reviewPatch>>,
+  old: string,
+  next: string,
+  options: RenderOptions,
+): void {
+  const oldLines = highlightedLines(normalizeDiffText(old), options.path);
+  const newLines = highlightedLines(normalizeDiffText(next), options.path);
+  const rows: { old: number | null; new: number | null; html: string; type: string }[] = [];
+  for (const hunk of patch.hunks) {
+    rows.push({ old: null, new: null, html: escapeHtml(`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`), type: 'hunk' });
+    let a = hunk.oldStart, b = hunk.newStart;
+    for (const line of hunk.lines) {
+      if (line.startsWith('\\')) { rows.push({ old: null, new: null, html: escapeHtml(line), type: 'hunk' }); continue; }
+      const removed = line.startsWith('-'), added = line.startsWith('+');
+      rows.push({ old: added ? null : a, new: removed ? null : b, html: (removed ? oldLines[a - 1] : newLines[b - 1]) ?? '', type: removed ? 'removed' : added ? 'added' : '' });
+      if (!added) a++;
+      if (!removed) b++;
+    }
+  }
+  renderLines(host, rows, options);
+}
+
 export function renderContent(host: HTMLElement, options: RenderOptions): void {
   disposePierre(host);
   host.replaceChildren();
@@ -303,28 +320,20 @@ export function renderContent(host: HTMLElement, options: RenderOptions): void {
     host.append(element('div', 'notice', 'LF/CRLF line-ending differences are ignored in this diff. Source files are unchanged.'));
   }
   if (!patch.hunks.length) { host.append(element('div', 'notice', 'No textual changes. This may be a rename, a line-ending-only change, an empty file, a file-mode change, or a change since the last refresh.')); return; }
-  if (options.renderer && options.renderer !== 'classic') {
-    if (pierreEligible(old, next)) {
-      renderPierre(host, { ...options, renderer: options.renderer, patch, fallback: error => {
-        renderContent(host, { ...options, renderer: 'classic' });
-        host.prepend(element('div', 'notice', `Pierre could not render this diff; showing Classic. ${String(error)}`));
-      } });
-      return;
-    }
-    host.append(element('div', 'notice', 'Large diff · showing Classic. The Pierre experiment is limited to 250,000 characters and 4,000 source lines across both versions.'));
+  if (pierreEligible(old, next)) {
+    renderPierre(host, {
+      ...options,
+      diffStyle: options.diffStyle ?? 'unified',
+      patch,
+      fallback: error => {
+        host.replaceChildren();
+        if (fileComments.length) host.append(inlineComments(fileComments));
+        host.append(element('div', 'notice', `Pierre could not render this diff; showing plain diff. ${String(error)}`));
+        renderFallbackDiff(host, patch, old, next, options);
+      },
+    });
+    return;
   }
-  const oldLines = highlightedLines(normalizeDiffText(old), path), newLines = highlightedLines(normalizeDiffText(next), path);
-  const rows: { old: number | null; new: number | null; html: string; type: string }[] = [];
-  for (const hunk of patch.hunks) {
-    rows.push({ old: null, new: null, html: escapeHtml(`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`), type: 'hunk' });
-    let a = hunk.oldStart, b = hunk.newStart;
-    for (const line of hunk.lines) {
-      if (line.startsWith('\\')) { rows.push({ old: null, new: null, html: escapeHtml(line), type: 'hunk' }); continue; }
-      const removed = line.startsWith('-'), added = line.startsWith('+');
-      rows.push({ old: added ? null : a, new: removed ? null : b, html: (removed ? oldLines[a - 1] : newLines[b - 1]) ?? '', type: removed ? 'removed' : added ? 'added' : '' });
-      if (!added) a++;
-      if (!removed) b++;
-    }
-  }
-  renderLines(host, rows, options);
+  host.append(element('div', 'notice', 'Large diff · showing plain diff. Pierre is limited to 250,000 characters and 4,000 source lines across both versions.'));
+  renderFallbackDiff(host, patch, old, next, options);
 }
