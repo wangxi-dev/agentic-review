@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'index.html'
+      - 'web-index.html'
       - 'package.json'
       - 'package-lock.json'
       - 'vite.config.ts'

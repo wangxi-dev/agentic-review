@@ -9,7 +9,7 @@ function createEl<K extends keyof HTMLElementTagNameMap>(tag: K, className = '',
 
 export function mountWebMode(reloadCurrentDiff: () => Promise<void>): void {
   const badge = document.querySelector<HTMLElement>('.local-badge');
-  if (badge) badge.textContent = 'WEB SANDBOX';
+  if (badge) badge.textContent = 'WEB DEMO';
 
   const openButton = document.getElementById('open-folder');
   if (openButton) openButton.hidden = true;
@@ -17,13 +17,15 @@ export function mountWebMode(reloadCurrentDiff: () => Promise<void>): void {
   const repoBar = document.querySelector('.repository-bar');
   if (repoBar) {
     const banner = createEl('section', 'web-banner');
-    banner.setAttribute('aria-label', 'Web sandbox controls');
+    banner.setAttribute('aria-label', 'Web demo controls');
 
     const summary = createEl('div', 'web-banner-summary');
-    const text = createEl(
-      'span',
-      '',
-      'Browser sandbox using sample diff, Markdown, HTML, and JSON files. Desktop EXE reviews real local Git repositories without dropping files into them.',
+    const text = createEl('span', '', '');
+    const backLink = createEl('a', 'web-home-link', '← Overview');
+    backLink.href = './index.html';
+    text.append(
+      backLink,
+      ' · Interactive browser demo on sample files. Desktop EXE reviews real local Git repositories.',
     );
     const toggleBtn = createEl('button', '', 'Edit Markdown diff');
     toggleBtn.type = 'button';
