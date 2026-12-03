@@ -46,7 +46,7 @@ Both preferences are remembered locally across restarts and repositories. Switch
 | Mode | Files and contents |
 | --- | --- |
 | **Git diff** | Default view: combined staged + unstaged changes against `HEAD`, plus untracked, non-ignored files. Untracked folders stay collapsed and load one level at a time when expanded. An unborn repository uses an empty baseline. |
-| **Git commit** | A selected commit against its **first parent**, using the actual committed contents, not the working tree. A root commit uses an empty baseline. Enter a hash, branch, or tag; the revision field suggests the latest 200 commits from `HEAD`. |
+| **Git commit** | A selected commit against its **first parent**, using the actual committed contents, not the working tree. A root commit uses an empty baseline. Pick from the recent-commits dropdown (up to 200 commits from `HEAD`) or enter any hash, branch, or tag. |
 | **Full folder** | Loads root folders and files first; expand a folder to load its immediate children. Search finds tracked and untracked files throughout the repository, respecting ignores. Tracked files remain visible even if they match ignore rules. |
 
 **Refresh** reloads the file list and current contents; there is no automatic file watching. Git diff shows the net working-tree difference against `HEAD`, not separate staged and unstaged patches, so changes that cancel each other out will not appear. The app does not stage, commit, check out, or modify source files. A rename retains the previous path; deleted files can be read and commented on from the old side.
@@ -70,13 +70,13 @@ HTML scripts, navigation, forms, and external resources are blocked. Markdown is
 
 Text previews require UTF-8 and are limited to **5 MiB**. Unsupported binary files, symbolic links, submodules, and oversized files show an explanatory notice and still allow file-level comments. Files over 250,000 characters skip syntax highlighting; source/diff views stop at 20,000 rows, and diff computation has a one-second time limit to keep the UI responsive. JSON files support Source, Diff, and a display-only prettify toggle; diffs always use the original text.
 
-### Diff renderers
+### Diff layout
 
-Use **Renderer** above a text diff to choose **Classic** (the default), **Pierre · Unified**, or **Pierre · Split**. Pierre adds word-level highlights and expandable context. Switching renderers keeps your comment draft and anchor; your choice is remembered locally.
+Text diffs use Pierre with word-level highlights and expandable context. Use **Layout** above a text diff to choose **Unified** (the default) or **Split**. Switching layouts keeps your comment draft and anchor; your choice is remembered locally.
 
-Pierre Unified exposes new-side anchors for unchanged context. Use Split or Classic to comment on old-side context. Pierre falls back to Classic above 250,000 combined characters or 4,000 combined source lines. Source, document previews and image review are unchanged.
+Unified exposes new-side anchors for unchanged context; use Split to comment on old-side context. Large diffs above 250,000 combined characters or 4,000 combined source lines fall back to a plain unified diff automatically. Source, document previews, and image review are unchanged.
 
-Toolbar and file icons use a bundled subset of Pierre's SVGs, with text labels and separate Git status markers. See the [Pierre evaluation and browser demo](docs/pierre-evaluation.md) for measurements, trade-offs and commands to try the fixture repository.
+Toolbar and file icons use a bundled subset of Pierre's SVGs, with text labels and separate Git status markers.
 
 ### Image review
 
@@ -91,36 +91,28 @@ Image files are limited to **20 MiB per version**. File signatures are checked b
 
 ## Comments and export
 
-Every add, edit, resolve/reopen, or delete automatically writes **both** files to the opened Git root:
+Every add, edit, resolve/reopen, or delete writes **both** files into a session-scoped temporary directory outside the repository:
 
 ```text
-<git-root>/agentic-review.comments.json
-<git-root>/agentic-review.comments.md
+<temp-dir>/agentic-review-session-*/agentic-review.comments.json
+<temp-dir>/agentic-review-session-*/agentic-review.comments.md
 ```
 
-**Export comments** writes them on demand, including an empty review, and retries a failed save. After export, a panel shows the full Markdown and JSON paths in selectable fields. Use **Copy path** to paste the Markdown file path into your agent.
+No files are dropped into the repository root, and the temporary directory is removed when the app exits or when you open a different repository.
 
-**Copy all comments** copies the Markdown review directly to the clipboard, including all files, review contexts, and resolved comments. It does not write or export a file. Added and edited comments still autosave as usual; unfinished drafts are not included.
+**Export comments** writes them on demand, including an empty review, and retries a failed save. After export, a panel shows the full temporary Markdown and JSON paths in selectable fields. Use **Copy path** to paste the Markdown file path into another tool while the app is running.
+
+**Copy all comments** copies the Markdown review directly to the clipboard, including all files, review contexts, and resolved comments. It does not write or export a file. Added and edited comments still autosave to the session temporary directory; unfinished drafts are not included.
 
 No files are written just by browsing a repository. The footer shows save status; failed writes leave comments in memory and display an error. Finish a save before closing, or explicitly discard unsaved changes. Unsaved drafts require confirmation before navigating away.
 
-- JSON is the editable persistence format and is reloaded when the repository opens. Close the app before editing that file manually, then reopen the repository; external changes are not watched or merged.
-- Markdown is a readable export; editing it does not update the app.
-- Both exports contain **all comments**, across all files, modes, and commits, including resolved comments and comments on files that no longer exist.
+- Comments live for the current session only and are cleared on shutdown; use **Copy all comments** or copy the temporary files before closing if you need to keep them.
+- Both files contain **all comments** from the current session, across all files, modes, and commits, including resolved comments and comments on files that no longer exist.
 - Each comment records its path, previous path for renames, mode, base/revision hashes, old/new side, line/range or selected HTML text, status, and timestamps.
 - Working-tree comments record the baseline commit, but **do not snapshot working-tree file contents**. Line anchors are not automatically rebased after subsequent edits. Historical commit comments can reopen their recorded commit while it remains available in Git.
 - **This file** shows comments from every review of the current file, with their context labels. Inline comments only show for the active review context. **All comments** includes every file; clicking a comment opens its recorded context.
-- Malformed or unsupported JSON is not silently overwritten: fix or rename the file before opening the repository.
-- Each export is replaced atomically. The pair is not a single filesystem transaction; if one write fails, use Export comments to retry both. Use one app instance per repository to avoid competing saves.
-- Export always writes to the Git root; there is currently no alternate destination picker. The root must be writable. Copy the exported files elsewhere if needed.
+- Each file is replaced atomically in the session temporary directory. If a write fails, use **Export comments** to retry both.
 - The JSON store is limited to **20 MiB** and **10,000 comments**, with **100,000 UTF-8 bytes per comment**. The editor also limits input length.
-
-Export files are excluded from the app's file list, but they are ordinary files and may appear in `git status`. Add the following to the reviewed repository's `.gitignore` if you do not want to commit them:
-
-```gitignore
-agentic-review.comments.json
-agentic-review.comments.md
-```
 
 ### Keyboard shortcuts
 
@@ -163,6 +155,16 @@ To verify a downloaded executable's checksum in PowerShell, compare this output 
 
 ```powershell
 Get-FileHash .\agentic-review.exe -Algorithm SHA256
+```
+
+## Static web sandbox
+
+A static browser build (`npm run build:web`, output in `dist-web/`, deployed by `.github/workflows/pages.yml`) reuses the same review UI and diff/preview renderers with an in-memory browser bridge (`src/web-bridge.ts`). It includes sample diff, Markdown, HTML, and JSON files, a **Before / After Markdown** editor to diff your own Markdown text, commit history selection, and **Copy all comments** / **Download Markdown** / **Download JSON** actions.
+
+```powershell
+npm run dev:web          # run the browser sandbox locally on http://127.0.0.1:1421
+npm run build:web        # build the static site to dist-web/
+npm run preview:web      # preview the built static site
 ```
 
 ## Build on Windows

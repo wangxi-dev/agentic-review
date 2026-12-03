@@ -1,7 +1,9 @@
 // Replaces only the native IPC adapter in browser tests; the production app has no mock mode.
 const root = 'C:\\review-fixture';
+const tempDir = 'C:\\temp\\agentic-review-session-test';
 const hash = 'a'.repeat(40);
 const previous = 'b'.repeat(40);
+const initial = 'c'.repeat(40);
 const imageFixtures = {}; // Populated by the test harness from actual image files.
 const blank = () => ({ schemaVersion: 1, root, updatedAt: '', comments: [] });
 let saved = blank();
@@ -10,8 +12,16 @@ window.testCalls = [];
 export async function call(command, args = {}) {
   window.testCalls.push({ command, args: structuredClone(args) });
   if (command === 'startup_path') return new URLSearchParams(location.search).get('startup') ? root : null;
-  if (command === 'open_repository') return { root, initialFile: new URLSearchParams(location.search).get('file'), document: structuredClone(saved) };
-  if (command === 'list_commits') return [{ hash, subject: 'Fixture commit', author: 'Reviewer', date: '2026-10-30' }];
+  if (command === 'open_repository') {
+    saved = blank();
+    window.testSaved = saved;
+    return { root, tempDir, initialFile: new URLSearchParams(location.search).get('file'), document: structuredClone(saved) };
+  }
+  if (command === 'list_commits') return [
+    { hash, subject: 'Fixture commit', author: 'Reviewer', date: '2026-10-30' },
+    { hash: previous, subject: 'Earlier commit', author: 'Reviewer', date: '2026-10-29' },
+    { hash: initial, subject: 'Initial commit', author: 'Reviewer', date: '2026-10-28' },
+  ];
   const folderFiles = [
     'src/main.ts', 'docs/readme.md', 'examples/page.html',
     'images/sample.png', 'images/sample.jpg', 'images/sample.webp', 'images/invalid.png',
@@ -29,8 +39,10 @@ export async function call(command, args = {}) {
   }
   if (command === 'review_snapshot') {
     if (args.revision === 'invalid') throw 'Unknown revision';
+    const commitRev = args.mode === 'commit' ? (args.revision === 'HEAD' || !args.revision ? hash : args.revision) : null;
+    const commitBase = commitRev === hash ? previous : commitRev === previous ? initial : null;
     return {
-      context: { mode: args.mode, revision: args.mode === 'commit' ? hash : null, base: args.mode === 'commit' ? previous : hash },
+      context: { mode: args.mode, revision: commitRev, base: args.mode === 'commit' ? commitBase : hash },
       files: [
         { path: 'src/main.ts', oldPath: null, status: args.mode === 'folder' ? '' : 'M' },
         { path: 'docs/readme.md', oldPath: null, status: 'A' },
@@ -67,7 +79,14 @@ export async function call(command, args = {}) {
       next = next?.replace(/\n/g, '\r\n') ?? null;
     }
     if (args.context.mode === 'folder') old = null;
-    if (args.context.mode === 'commit' && args.path.endsWith('main.ts')) next = 'const historical = true;\n';
+    if (args.context.mode === 'commit' && args.path.endsWith('main.ts')) {
+      if (args.context.revision === previous) {
+        old = 'const initial = true;\n';
+        next = 'const earlier = true;\n';
+      } else {
+        next = 'const historical = true;\n';
+      }
+    }
     return { old, new: next, oldNotice: null, newNotice: null, oldImage: null, newImage: null };
   }
   if (command === 'comments_markdown') {
@@ -75,10 +94,10 @@ export async function call(command, args = {}) {
       `## ${c.path} (${c.side})\nStatus: ${c.status}\nReview: ${c.context.mode}\n${c.quote ? 'Selected HTML text:\n' + c.quote + '\n' : ''}${c.text}\n`).join('\n');
   }
   if (command === 'save_comments') {
-    if (window.failSave) throw 'Access denied: repository is read-only';
+    if (window.failSave) throw 'Access denied: temporary directory is read-only';
     saved = structuredClone(args.document);
     window.testSaved = saved;
-    return [root + '\\agentic-review.comments.json', root + '\\agentic-review.comments.md'];
+    return [tempDir + '\\agentic-review.comments.json', tempDir + '\\agentic-review.comments.md'];
   }
   throw new Error('Unexpected command: ' + command);
 }

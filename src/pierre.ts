@@ -3,9 +3,9 @@ import { normalizeDiffText, reviewPatch } from './diff';
 import type { FileDiff, FileDiffMetadata } from '@pierre/diffs';
 import type { Anchor, FileContent, ReviewComment } from './types';
 
-export type DiffRenderer = 'classic' | 'pierre-unified' | 'pierre-split';
-export const parseDiffRenderer = (value: string | null): DiffRenderer =>
-  value === 'pierre-unified' || value === 'pierre-split' ? value : 'classic';
+export type DiffStyle = 'unified' | 'split';
+export const parseDiffStyle = (value: string | null): DiffStyle =>
+  value === 'split' || value === 'pierre-split' ? 'split' : 'unified';
 
 // Keep the experiment bounded until worker/virtualized rendering is evaluated.
 export function pierreEligible(old: string, next: string): boolean {
@@ -64,7 +64,7 @@ export function renderPierre(host: HTMLElement, options: {
   path: string;
   content: FileContent;
   patch: NonNullable<ReturnType<typeof reviewPatch>>;
-  renderer: Exclude<DiffRenderer, 'classic'>;
+  diffStyle: DiffStyle;
   comments: ReviewComment[];
   onAnchor: (anchor: Anchor, shift: boolean) => void;
   fallback: (error: unknown) => void;
@@ -88,7 +88,7 @@ export function renderPierre(host: HTMLElement, options: {
     const anchorLine = (line: number, side: 'old' | 'new', shift: boolean) =>
       options.onAnchor({ line, side, endLine: null }, shift);
     const view = new FileDiff<ReviewComment>({
-      diffStyle: options.renderer === 'pierre-split' ? 'split' : 'unified',
+      diffStyle: options.diffStyle,
       theme: { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' },
       themeType: theme(),
       disableFileHeader: true,
@@ -98,7 +98,7 @@ export function renderPierre(host: HTMLElement, options: {
       hunkSeparators: 'line-info',
       tokenizeMaxLength: 250000,
       disableErrorHandling: true,
-      unsafeCSS: '[data-column-number][role="button"] { cursor: pointer; } [data-column-number]:focus-visible { outline: 2px solid var(--diffs-fg); outline-offset: -2px; } pre { font-weight: 500; }',
+      unsafeCSS: '[data-column-number][role="button"] { cursor: pointer; } [data-column-number]:focus-visible { outline: 2px solid var(--diffs-fg); outline-offset: -2px; } pre { font-weight: 600; }',
       onLineNumberClick: ({ lineNumber, annotationSide, event }) =>
         anchorLine(lineNumber, annotationSide === 'deletions' ? 'old' : 'new', event.shiftKey),
       renderAnnotation: ({ metadata: comment }) => {

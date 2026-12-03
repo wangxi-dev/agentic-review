@@ -5,7 +5,7 @@ const names = {
   folder: 'folder', file: 'file', typescript: 'lang-typescript', javascript: 'lang-javascript',
   python: 'lang-python', rust: 'lang-rust', markdown: 'lang-markdown', json: 'braces', image: 'image',
   open: 'IconFolderOpen', copy: 'IconCopy', export: 'IconFileExport', refresh: 'IconRefresh',
-  commit: 'IconCommit', diff: 'IconDiffUnified', split: 'IconDiffSplit', folders: 'IconFolders',
+  commit: 'IconCommit', diff: 'IconDiffUnified', folders: 'IconFolders',
   source: 'IconCode', preview: 'IconEye', comment: 'IconComment',
 } as const;
 export type IconName = keyof typeof names;

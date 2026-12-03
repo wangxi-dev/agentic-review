@@ -22,7 +22,7 @@ async function drag(page: Page, dx: number, panel: Panel = 'Files') {
   await page.mouse.up();
 }
 
-test('drag Files wider to read full paths or narrower for more code space without losing a draft', async ({ page }) => {
+test('drag Files wider to read long file names or narrower for more code space without losing a draft', async ({ page }) => {
   const files = page.locator('#files-panel'), viewer = page.getByRole('main'), comments = page.getByRole('complementary', { name: 'Comments' });
   const label = files.locator(`[data-path="${path}"] .file-name`);
   const initial = await width(files), codeWidth = await width(viewer), commentsWidth = await width(comments);
@@ -34,7 +34,7 @@ test('drag Files wider to read full paths or narrower for more code space withou
   expect(await width(files)).toBe(initial + 180);
   expect(await width(viewer)).toBeLessThan(codeWidth);
   expect(await width(comments)).toBe(commentsWidth);
-  expect(await label.innerText()).toBe(path);
+  expect(await label.innerText()).toBe('main.ts');
   expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
 
   await drag(page, -280);

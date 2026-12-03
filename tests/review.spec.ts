@@ -30,7 +30,7 @@ test('folder picker, modes, source highlighting, and historical commit content',
   await expect(page.getByText('Your code. Your review.')).toBeVisible();
   await page.getByRole('button', { name: 'Choose repository…' }).click();
   await expect(page.locator('#root')).toContainText('review-fixture');
-  await expect(page.locator('.code-line.added')).toContainText('const value = 2');
+  await expect(page.locator('.pierre-view [data-line-type="change-addition"][data-line]')).toContainText('const value = 2');
   await page.getByRole('button', { name: 'Full folder', exact: true }).click();
   await expect(page.locator('#view-tabs')).not.toContainText('Diff');
   await page.locator('[data-directory="src"]').click();
@@ -38,23 +38,27 @@ test('folder picker, modes, source highlighting, and historical commit content',
   await expect(page.locator('.hljs-comment').first()).toBeVisible();
   await expect(page.locator('.code-line').nth(1).locator('.hljs-comment')).toContainText('comment */');
   await page.getByRole('button', { name: 'Git commit', exact: true }).click();
-  await expect(page.locator('#content')).toContainText('historical');
+  await expect(page.locator('.pierre-view pre')).toContainText('historical');
+  await expect(page.getByLabel('Recent commits')).toBeVisible();
+  await page.getByLabel('Recent commits').selectOption('b'.repeat(40));
+  await expect(page.locator('#context-label')).toContainText('Commit bbbbbbbb');
+  await expect(page.locator('.pierre-view pre')).toContainText('earlier');
+  await page.getByLabel('Recent commits').selectOption('a'.repeat(40));
+  await expect(page.locator('.pierre-view pre')).toContainText('historical');
   await page.getByLabel('Commit revision').fill('invalid');
   await page.getByRole('button', { name: 'Load commit', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Unknown revision');
-  await expect(page.locator('#content')).toContainText('historical');
+  await expect(page.locator('.pierre-view pre')).toContainText('historical');
 });
 
-test('LF versus CRLF keeps context lines and shows only the real change with ASCII markers', async ({ page }) => {
+test('LF versus CRLF keeps context lines and shows only the real change', async ({ page }) => {
   await page.addInitScript(() => { (window as any).testNewlineMode = 'changed'; });
   await open(page);
-  await expect(page.locator('.code-line.removed')).toHaveCount(1);
-  await expect(page.locator('.code-line.added')).toHaveCount(1);
-  await expect(page.locator('.code-line[data-old="4"][data-new="4"] code')).toHaveText('console.log(value);');
-  await expect(page.locator('.code-line.removed .diff-marker')).toHaveText('-');
-  await expect(page.locator('.code-line.added .diff-marker')).toHaveText('+');
-  await expect(page.locator('.code-line.removed code')).toHaveText('const value = 1;');
-  await expect(page.locator('.code-line.added code')).toHaveText('const value = 2;');
+  await expect(page.locator('.pierre-view [data-line-type="change-deletion"][data-line]')).toHaveCount(1);
+  await expect(page.locator('.pierre-view [data-line-type="change-addition"][data-line]')).toHaveCount(1);
+  await expect(page.locator('.pierre-view [data-line-type="change-deletion"][data-line]')).toContainText('const value = 1;');
+  await expect(page.locator('.pierre-view [data-line-type="change-addition"][data-line]')).toContainText('const value = 2;');
+  await expect(page.locator('.pierre-view [data-line="4"][data-line-type="context"]')).toContainText('console.log(value);');
   await page.getByRole('button', { name: 'old line 3', exact: true }).click();
   await expect(page.locator('#anchor-label')).toHaveText('Old line 3');
   await page.getByRole('button', { name: 'new line 3', exact: true }).click();
@@ -133,7 +137,7 @@ test('JSON prettify preserves numeric text, leaves files unchanged and keeps lin
   await expect(page.locator('#content')).toContainText('{invalid');
 });
 
-test('old/new line comments, ranges, autosave, edit, resolve, delete, and reload', async ({ page }) => {
+test('old/new line comments, ranges, autosave, edit, resolve, delete, and fresh session on reopen', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'old line 3', exact: true }).click();
   await page.getByLabel('Comment text').fill('Please keep this behavior.');
@@ -155,11 +159,11 @@ test('old/new line comments, ranges, autosave, edit, resolve, delete, and reload
   await page.getByRole('button', { name: 'Save edit', exact: true }).click();
   await page.locator('.comment-card').first().getByRole('button', { name: '○ Open' }).click();
   await expect(page.locator('.comment-card').first()).toHaveClass(/resolved/);
-  await page.getByRole('button', { name: 'Open folder…', exact: true }).click();
-  await expect(page.locator('.comment-card').first()).toContainText('Edited comment.');
   await page.locator('.comment-card').last().getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.locator('#save-status')).toContainText('Saved 1');
   await expect(page.locator('.comment-card')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Open folder…', exact: true }).click();
+  await expect(page.locator('.comment-card')).toHaveCount(0);
 });
 
 test('Markdown blocks are rendered and anchored to source lines; HTML is isolated', async ({ page }) => {
@@ -183,16 +187,16 @@ test('Markdown blocks are rendered and anchored to source lines; HTML is isolate
   expect(external).toEqual([]);
 });
 
-test('exports show full selectable paths and copy the Markdown path', async ({ page, context }) => {
+test('exports show full selectable temporary paths and copy the Markdown path', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page);
   await expect(page.getByRole('region', { name: 'Exported comment files' })).toBeHidden();
   await page.getByRole('button', { name: 'Export comments', exact: true }).click();
-  await expect(page.getByLabel('Exported Markdown path')).toHaveValue('C:\\review-fixture\\agentic-review.comments.md');
-  await expect(page.getByLabel('Exported JSON path')).toHaveValue('C:\\review-fixture\\agentic-review.comments.json');
+  await expect(page.getByLabel('Exported Markdown path')).toHaveValue('C:\\temp\\agentic-review-session-test\\agentic-review.comments.md');
+  await expect(page.getByLabel('Exported JSON path')).toHaveValue('C:\\temp\\agentic-review-session-test\\agentic-review.comments.json');
   await page.getByRole('button', { name: 'Copy path', exact: true }).click();
   await expect(page.locator('#save-status')).toHaveText('Markdown file path copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('C:\\review-fixture\\agentic-review.comments.md');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('C:\\temp\\agentic-review-session-test\\agentic-review.comments.md');
 });
 
 test('copy all comments includes other files, contexts and resolved comments without saving', async ({ page, context }) => {
@@ -250,7 +254,7 @@ test('HTML selections are saved, edited, reopened and copied with their quoted t
   await page.locator('.comment-card').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel('Comment text').fill('Use a more specific heading.');
   await page.getByRole('button', { name: 'Save edit', exact: true }).click();
-  await page.getByRole('button', { name: 'Open folder…', exact: true }).click();
+  await page.locator('[data-path="src/main.ts"]').click();
   await page.getByLabel('Comment scope').selectOption('all');
   await page.locator('.comment-anchor').click();
   await expect(page.frameLocator('.html-preview').locator('h1')).toBeVisible();
@@ -307,17 +311,17 @@ test('light is the default; theme and text size persist without disrupting a rev
   await expect(page.getByLabel('Theme', { exact: true })).toHaveValue('light');
   await page.getByRole('button', { name: 'new line 3', exact: true }).click();
   await page.getByLabel('Comment text').fill('Keep this review draft intact.');
-  const fontSize = await page.locator('.code-line:not(.hunk) code').first().evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+  const fontSize = await page.locator('.pierre-view pre').first().evaluate(node => parseFloat(getComputedStyle(node).fontSize));
   expect(fontSize).toBeGreaterThanOrEqual(16);
-  expect(await page.locator('.code-line:not(.hunk) code').first().evaluate(node => Number(getComputedStyle(node).fontWeight))).toBeGreaterThanOrEqual(600);
-  await page.evaluate(() => { (window as any).originalCode = document.querySelector('.code-table'); });
+  expect(await page.locator('.pierre-view pre').first().evaluate(node => Number(getComputedStyle(node).fontWeight))).toBeGreaterThanOrEqual(600);
+  await page.evaluate(() => { (window as any).originalCode = document.querySelector('.pierre-view'); });
   await page.getByLabel('Theme', { exact: true }).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByLabel('Text size', { exact: true }).selectOption('extra-large');
-  expect(await page.locator('.code-line:not(.hunk) code').first().evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThan(fontSize * 1.2);
+  expect(await page.locator('.pierre-view pre').first().evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThan(fontSize * 1.2);
   await expect(page.getByLabel('Comment text')).toHaveValue('Keep this review draft intact.');
   await expect(page.locator('#anchor-label')).toHaveText('New line 3');
-  expect(await page.evaluate(() => (window as any).originalCode === document.querySelector('.code-table'))).toBe(true);
+  expect(await page.evaluate(() => (window as any).originalCode === document.querySelector('.pierre-view'))).toBe(true);
   expect(await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'save_comments').length)).toBe(0);
   await page.reload();
   await expect(page.getByLabel('Theme', { exact: true })).toHaveValue('dark');

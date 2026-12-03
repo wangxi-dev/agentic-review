@@ -3,7 +3,7 @@
 .pi-loop.json*
 node_modules/
 dist/
-dist-demo/
+dist-web/
 artifacts/
 src-tauri/target/
 src-tauri/gen/

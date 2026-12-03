@@ -9,7 +9,7 @@ use repository::{
     Result, Snapshot,
 };
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Manager, RunEvent, State};
 
 #[derive(Default)]
 struct AppState(Mutex<Option<Repository>>);
@@ -114,7 +114,7 @@ fn comments_markdown(state: State<'_, AppState>, document: Document) -> Result<S
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(AppState::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -128,6 +128,14 @@ fn main() {
             save_comments,
             comments_markdown
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run agentic-review");
+        .build(tauri::generate_context!())
+        .expect("failed to build agentic-review");
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            if let Ok(mut guard) = app_handle.state::<AppState>().0.lock() {
+                // Dropping the Repository removes its temporary comments directory on shutdown.
+                *guard = None;
+            }
+        }
+    });
 }

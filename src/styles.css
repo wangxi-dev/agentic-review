@@ -139,7 +139,15 @@ button > .icon, summary > .icon { margin-right: .45rem; }
 .pierre-view { --diffs-font-family: Consolas, "Cascadia Code", monospace; --diffs-font-size: 1.067rem; --diffs-line-height: 1.75rem; min-width: 0; }
 diffs-container.pierre-view { display: block; }
 .pierre-comment { margin: .4rem .6rem; white-space: pre-wrap; }
-.demo-banner { padding: 8px 22px; color: var(--selected-ink); background: var(--selected); border-bottom: 1px solid var(--border); font-size: .867rem; font-weight: 650; }
+.web-banner { padding: 10px 22px; background: var(--selected); color: var(--selected-ink); border-bottom: 1px solid var(--border); font-size: .867rem; }
+.web-banner-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; font-weight: 600; }
+.web-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.web-banner-actions button { padding: .35rem .65rem; font-size: .867rem; }
+.web-markdown-editor { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.web-markdown-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.web-markdown-field { display: flex; flex-direction: column; gap: 6px; font-weight: 700; color: var(--strong); }
+.web-markdown-field textarea { min-height: 150px; max-height: 360px; font: 500 .933rem/1.6 Consolas, monospace; }
+.web-markdown-actions { display: flex; justify-content: flex-end; }
 
 /* App-level controls stay visible even with no repository open. */
 .topbar {
@@ -181,8 +189,9 @@ diffs-container.pierre-view { display: block; }
 .mode-switch.small { padding: 2px; }
 .mode-switch.small button { padding: .35rem .6rem; font-size: .933rem; }
 #context-label { flex: 1; min-width: 0; font-size: .933rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#revision-form { display: flex; gap: 6px; }
-#revision { width: 210px; }
+#revision-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#commit-select { max-width: 340px; text-overflow: ellipsis; }
+#revision { width: 180px; }
 #error { display: flex; align-items: center; gap: 16px; padding: 12px 22px; background: var(--error-bg); border-bottom: 1px solid var(--danger); color: var(--error-ink); overflow-wrap: anywhere; }
 #error-text { flex: 1; }
 #dismiss-error { background: transparent; border: 0; font-size: 1.4rem; padding: 0 6px; color: inherit; }
