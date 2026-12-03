@@ -444,8 +444,8 @@ if (import.meta.env.MODE === 'web') {
     });
   });
 }
-$('open-folder').addEventListener('click', chooseFolder);
-$('welcome-open').addEventListener('click', chooseFolder);
+$('open-folder')?.addEventListener('click', chooseFolder);
+$('welcome-open')?.addEventListener('click', chooseFolder);
 $('dismiss-error').addEventListener('click', () => { $('error').hidden = true; });
 $('export').addEventListener('click', () => void run(() => persist(true)));
 $('dismiss-export').addEventListener('click', () => { $('export-result').hidden = true; });
