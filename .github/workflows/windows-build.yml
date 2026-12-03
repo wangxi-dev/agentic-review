@@ -3,12 +3,18 @@ name: Build Windows app
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional GitHub Release tag (e.g. v0.2.0) to publish built EXEs'
+        required: false
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: windows-build-${{ github.event.pull_request.number || github.ref }}
@@ -89,6 +95,23 @@ jobs:
       - name: Stage executables and checksums
         id: package
         run: ./scripts/stage-windows-artifacts.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'agentic-review-windows-x64')
+
+      - name: Publish GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          STAGE_DIR: ${{ runner.temp }}/agentic-review-windows-x64
+        run: |
+          $tag = $env:RELEASE_TAG.Trim()
+          $files = Get-ChildItem -LiteralPath $env:STAGE_DIR -File | Select-Object -ExpandProperty FullName
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --title "agentic-review $tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows app
         id: upload

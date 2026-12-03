@@ -57,14 +57,13 @@ REVIEW FILES
    file-level comments on the old/new version, not region annotations.
 
 COMMENTS AND EXPORT
-Comment changes automatically save both files in the opened Git root:
+Comment changes automatically write both files to a session-scoped temporary directory
+outside the repository (deleted when the app exits):
   agentic-review.comments.json
   agentic-review.comments.md
-Export comments writes both on demand, including an empty review, or retries a
-failed save. All files/modes/commits are included, not just the visible comments.
-The root must be writable. Check the save status before closing the app.
-Reopening the repository loads JSON comments. Only one app instance should edit
-comments in a repository at a time; close the app before manually editing JSON.
+Use Copy all comments to copy Markdown to the clipboard, or Export comments to view
+and copy the temporary file paths while the app is running. All files/modes/commits
+from the current session are included.
 
 PREVIEW LIMITS
 UTF-8 text: 5 MiB per file. Supported images: 20 MiB per version.

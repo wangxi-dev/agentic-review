@@ -122,17 +122,19 @@ No files are written just by browsing a repository. The footer shows save status
 | Ctrl/Cmd+S | Export comments |
 | Ctrl/Cmd+Enter in the comment box | Add/save comment |
 
-## Download a GitHub build
+## Download a GitHub build or release
 
-Once [the workflow](.github/workflows/windows-build.yml) and its helper scripts are committed and pushed to the default branch, with GitHub Actions enabled, **[Build Windows app](https://github.com/wangxi-dev/agentic-review/actions/workflows/windows-build.yml)** builds a Windows x64 executable and installer on:
+**[Build Windows app](https://github.com/wangxi-dev/agentic-review/actions/workflows/windows-build.yml)** builds a Windows x64 executable and installer on:
 
-- Every push to `main`.
-- Pull requests targeting `main`.
-- Manual runs: **Actions → Build Windows app → Run workflow**.
+- Every push to `main` (uploads a 30-day Actions artifact).
+- Every `v*` tag push (e.g. `git tag v0.2.0 && git push origin v0.2.0`), which creates or updates a **GitHub Release** with `agentic-review.exe`, `agentic-review_<version>_x64-setup.exe`, `README.txt`, and `SHA256SUMS.txt`.
+- Manual runs: **Actions → Build Windows app → Run workflow** (optionally enter a `release_tag` such as `v0.2.0` to publish a GitHub Release without pushing a tag).
 
-After a successful run, open its **Summary → Artifacts** and download `agentic-review-windows-x64-<version>-<run-number>-<attempt>`. A download link also appears in the build summary. You must be signed in to GitHub to download Actions artifacts.
+On GitHub Releases, download `agentic-review.exe` (portable) or `agentic-review_<version>_x64-setup.exe` (installer) directly—no GitHub login required for public repositories.
 
-Extract the ZIP. It contains:
+For Actions artifacts on `main`, open the run's **Summary → Artifacts** and download `agentic-review-windows-x64-<version>-<run-number>-<attempt>` (requires GitHub sign-in; retained for 30 days).
+
+Included files:
 
 ```text
 agentic-review.exe                        # standalone executable
@@ -141,7 +143,7 @@ README.txt                               # usage, requirements, and source commi
 SHA256SUMS.txt                            # checksums for the included files
 ```
 
-Artifacts are retained for **30 days**; rerun the workflow to generate a fresh download. These are **unsigned** builds, so Windows SmartScreen may warn about an unrecognized application. The workflow does not automatically publish a GitHub Release.
+These are **unsigned** builds, so Windows SmartScreen may warn about an unrecognized application.
 
 ### CI configuration
 
