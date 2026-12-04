@@ -18,5 +18,8 @@ tempfile = "3"
 
 [profile.release]
 strip = true
-lto = true
-codegen-units = 1
+lto = false
+opt-level = 0
+
+[profile.release.package."*"]
+opt-level = 3

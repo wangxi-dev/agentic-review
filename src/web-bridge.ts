@@ -235,6 +235,10 @@ export async function pickFolder(): Promise<string | null> {
   return null;
 }
 
+export async function pickFile(): Promise<string | null> {
+  return null;
+}
+
 export async function ask(message: string): Promise<boolean> {
   return window.confirm(message);
 }

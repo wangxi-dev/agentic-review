@@ -1,4 +1,4 @@
-import { call, pickFolder, ask, handleClose } from './bridge';
+import { call, pickFolder, pickFile, ask, handleClose } from './bridge';
 import { element, canPreview, isImage, renderContent } from './render';
 import { connectAppearanceControls } from './appearance';
 import { connectSidePanels } from './side-panels';
@@ -24,6 +24,9 @@ let editing: string | null = null;
 let busy = false;
 let dirty = false;
 let mode: Mode = 'diff';
+let singleFileMode = false;
+let showIgnored = false;
+const optedInIgnoredFolders = new Set<string>();
 let activeContext: Context | null = null;
 const folders = new Map<string, FileEntry[]>();
 const expandedFolders = new Set<string>();
@@ -40,17 +43,24 @@ function showError(error: unknown): void {
 function controls(): void {
   const opened = !!documentData;
   $('open-folder').toggleAttribute('disabled', busy);
+  $('open-file')?.toggleAttribute('disabled', busy);
   $('export').toggleAttribute('disabled', busy || !opened);
   $('copy-comments').toggleAttribute('disabled', busy || !opened);
   $('copy-export-path').toggleAttribute('disabled', busy);
   $('refresh').toggleAttribute('disabled', busy || !opened);
-  $<HTMLInputElement>('file-filter').disabled = busy || !opened;
+  $<HTMLInputElement>('file-filter').disabled = busy || !opened || singleFileMode;
   document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(button => {
-    button.disabled = busy || !opened;
+    button.disabled = busy || !opened || singleFileMode;
     button.classList.toggle('active', button.dataset.mode === mode);
     button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
   });
-  $('revision-form').hidden = mode !== 'commit';
+  const toggleIgnored = $('toggle-ignored');
+  if (toggleIgnored) {
+    toggleIgnored.hidden = !opened || mode !== 'folder' || singleFileMode;
+    toggleIgnored.toggleAttribute('disabled', busy);
+    toggleIgnored.setAttribute('aria-pressed', String(showIgnored));
+  }
+  $('revision-form').hidden = mode !== 'commit' || singleFileMode;
   $('revision-form').querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('input,button,select').forEach(node => { node.disabled = busy; });
   draft().disabled = busy || !selected;
   $('add-comment').toggleAttribute('disabled', busy || !selected);
@@ -132,12 +142,14 @@ function drawTabs(): void {
   const tabs = $('view-tabs');
   tabs.replaceChildren();
   if (!selected || !activeContext) return;
+  const noDiff = activeContext.mode === 'folder' || singleFileMode || !!selected.ignored;
   const views: View[] = isImage(selected.path)
-    ? (activeContext.mode === 'folder' ? ['preview'] : ['diff', 'preview'])
-    : (activeContext.mode === 'folder' ? ['source'] : ['diff', 'source']);
+    ? (noDiff ? ['preview'] : ['diff', 'preview'])
+    : (noDiff ? ['source'] : ['diff', 'source']);
   if (!isImage(selected.path) && canPreview(selected.path)) views.push('preview');
   for (const name of views) {
-    const button = element('button', view === name ? 'active' : '', name[0].toUpperCase() + name.slice(1));
+    const label = name === 'source' ? 'Raw' : name[0].toUpperCase() + name.slice(1);
+    const button = element('button', view === name ? 'active' : '', label);
     button.prepend(icon(name === 'diff' ? 'diff' : name === 'preview' ? 'preview' : 'source'));
     button.setAttribute('aria-pressed', String(view === name));
     button.addEventListener('click', () => { view = name; drawTabs(); drawContent(); });
@@ -170,7 +182,7 @@ function drawTabs(): void {
   }
 }
 function fileButton(file: FileEntry): HTMLButtonElement {
-  const button = element('button', `file ${selected?.path === file.path ? 'active' : ''}`);
+  const button = element('button', `file ${selected?.path === file.path ? 'active' : ''}${file.ignored ? ' ignored' : ''}`);
   button.title = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
   button.dataset.path = file.path;
   const status = fileStatus(file.status);
@@ -180,42 +192,66 @@ function fileButton(file: FileEntry): HTMLButtonElement {
   const basenameStart = file.path.lastIndexOf('/') + 1;
   const name = element('span', 'file-name', file.path.slice(basenameStart));
   button.append(marker, fileIcon(file.path), name);
+  if (file.ignored) button.append(element('span', 'ignored-tag', 'ignored'));
   const count = documentData?.comments.filter(c => c.path === file.path).length ?? 0;
   if (count) button.append(element('span', 'comment-dot', String(count)));
   button.addEventListener('click', () => void run(async () => { if (await canNavigate()) await openFile(file); }));
   return button;
 }
+function loadFolderChildren(file: FileEntry, children: HTMLElement): void {
+  const root = documentData?.root;
+  const current = snapshot;
+  if (!root) return;
+  children.replaceChildren(element('div', 'empty-small', 'Loading…'));
+  const includeIgnored = showIgnored && (!file.ignored || optedInIgnoredFolders.has(file.path));
+  void call<FileEntry[]>('list_folder', { root, directory: file.path, includeIgnored }).then(entries => {
+    if (snapshot !== current) return;
+    folders.set(file.path, entries);
+    children.replaceChildren();
+    drawFolder(children, entries);
+    if (!entries.length) children.append(element('div', 'empty-small', 'Empty folder.'));
+  }).catch(error => {
+    if (snapshot !== current) return;
+    children.replaceChildren(element('div', 'empty-small', 'Could not load folder. Collapse and expand to retry.'));
+    showError(error);
+  });
+}
 function drawFolder(host: HTMLElement, files: FileEntry[]): void {
   for (const file of files) {
     if (!file.directory) { host.append(fileButton(file)); continue; }
-    const group = element('details', 'file-group lazy-folder');
+    const group = element('details', `file-group lazy-folder${file.ignored ? ' ignored' : ''}`);
     const summary = element('summary', '', file.path.split('/').pop()!);
     summary.prepend(icon('folder'));
+    if (file.ignored) summary.append(element('span', 'ignored-tag', 'ignored'));
     summary.dataset.directory = file.path;
     group.open = expandedFolders.has(file.path);
     const children = element('div', 'folder-children');
     group.append(summary, children);
-    if (group.open) drawFolder(children, folders.get(file.path) ?? []);
+    const renderChildren = () => {
+      children.replaceChildren();
+      if (file.ignored && !optedInIgnoredFolders.has(file.path)) {
+        const optIn = element('button', 'ignored-folder-action', 'Load gitignored folder…');
+        optIn.type = 'button';
+        optIn.addEventListener('click', () => {
+          optedInIgnoredFolders.add(file.path);
+          loadFolderChildren(file, children);
+        });
+        children.append(optIn);
+        return;
+      }
+      if (folders.has(file.path)) {
+        drawFolder(children, folders.get(file.path)!);
+        if (!folders.get(file.path)!.length) children.append(element('div', 'empty-small', 'Empty folder.'));
+        return;
+      }
+      loadFolderChildren(file, children);
+    };
+    if (group.open) renderChildren();
     group.addEventListener('toggle', () => {
       if (!group.isConnected) return;
       if (!group.open) { expandedFolders.delete(file.path); return; }
       expandedFolders.add(file.path);
-      if (folders.has(file.path)) { children.replaceChildren(); drawFolder(children, folders.get(file.path)!); return; }
-      const root = documentData?.root;
-      const current = snapshot;
-      if (!root) return;
-      children.replaceChildren(element('div', 'empty-small', 'Loading…'));
-      void call<FileEntry[]>('list_folder', { root, directory: file.path }).then(entries => {
-        if (snapshot !== current) return;
-        folders.set(file.path, entries);
-        children.replaceChildren();
-        drawFolder(children, entries);
-        if (!entries.length) children.append(element('div', 'empty-small', 'Empty folder.'));
-      }).catch(error => {
-        if (snapshot !== current) return;
-        children.replaceChildren(element('div', 'empty-small', 'Could not load folder. Collapse and expand to retry.'));
-        showError(error);
-      });
+      renderChildren();
     });
     host.append(group);
   }
@@ -266,15 +302,17 @@ function drawFiles(): void {
 }
 async function openFile(file: FileEntry, context = snapshot?.context): Promise<void> {
   if (!documentData || !context) return;
-  const result = await call<FileContent>('read_file', { root: documentData.root, path: file.path, oldPath: file.oldPath, context });
+  const effectiveContext: Context = singleFileMode || file.ignored ? { mode: 'folder', base: null, revision: null } : context;
+  const result = await call<FileContent>('read_file', { root: documentData.root, path: file.path, oldPath: file.oldPath, context: effectiveContext });
   selected = file;
   content = result;
-  activeContext = context;
-  view = canPreview(file.path) ? 'preview' : context.mode === 'folder' ? 'source' : 'diff';
+  activeContext = effectiveContext;
+  const noDiff = effectiveContext.mode === 'folder' || singleFileMode || !!file.ignored;
+  view = canPreview(file.path) ? 'preview' : noDiff ? 'source' : 'diff';
   $('file-path').textContent = file.path;
   $('file-path').title = file.path;
   $('file-meta').hidden = false;
-  $('file-meta').textContent = `${contextLabel(context)}${file.oldPath ? ` · Renamed from ${file.oldPath}` : ''}${file.status === 'D' ? ' · Deleted' : ''}`;
+  $('file-meta').textContent = `${singleFileMode ? 'Single file' : contextLabel(effectiveContext)}${file.ignored ? ' · Gitignored' : ''}${file.oldPath ? ` · Renamed from ${file.oldPath}` : ''}${file.status === 'D' ? ' · Deleted' : ''}`;
   drawFiles(); drawTabs(); drawContent(); drawComments();
 }
 function clearFile(message: string): void {
@@ -288,10 +326,14 @@ function clearFile(message: string): void {
 }
 async function loadSnapshot(nextMode = mode): Promise<void> {
   if (!documentData) return;
+  const effectiveMode: Mode = singleFileMode ? 'folder' : nextMode;
   const next = await call<Snapshot>('review_snapshot', {
-    root: documentData.root, mode: nextMode,
-    revision: nextMode === 'commit' ? $<HTMLInputElement>('revision').value.trim() || 'HEAD' : null,
+    root: documentData.root, mode: effectiveMode,
+    revision: effectiveMode === 'commit' ? $<HTMLInputElement>('revision').value.trim() || 'HEAD' : null,
   });
+  if (effectiveMode === 'folder' && showIgnored && !singleFileMode) {
+    next.files = await call<FileEntry[]>('list_folder', { root: documentData.root, directory: '', includeIgnored: true });
+  }
   const previous = selected?.path;
   searchVersion++;
   clearTimeout(searchTimer);
@@ -299,14 +341,15 @@ async function loadSnapshot(nextMode = mode): Promise<void> {
   searchResult = null;
   folders.clear();
   expandedFolders.clear();
+  optedInIgnoredFolders.clear();
   snapshot = next;
-  mode = nextMode;
+  mode = effectiveMode;
   if (mode === 'commit' && next.context.revision) {
     const select = $<HTMLSelectElement>('commit-select');
     if ([...select.options].some(option => option.value === next.context.revision)) select.value = next.context.revision;
   }
-  $('context-label').textContent = contextLabel(next.context);
-  $('files-note').textContent = mode === 'folder' ? 'Expand folders to load · search all filenames · * and ? wildcards' : mode === 'commit' ? 'Committed snapshot · first-parent comparison' : 'Staged + unstaged + untracked · vs HEAD';
+  $('context-label').textContent = singleFileMode ? 'Single file' : contextLabel(next.context);
+  $('files-note').textContent = singleFileMode ? 'Single-file review · raw and preview modes' : mode === 'folder' ? 'Expand folders to load · search all filenames · * and ? wildcards' : mode === 'commit' ? 'Committed snapshot · first-parent comparison' : 'Staged + unstaged + untracked · vs HEAD';
   clearFile(next.files.length ? 'Select a file to begin reviewing.' : mode === 'diff' ? 'Nothing to review — your working tree is clean.' : 'No files in this review.');
   drawFiles();
   const file = mode === 'folder' ? undefined : next.files.find(f => !f.directory && f.path === previous) ?? next.files.find(f => !f.directory);
@@ -339,8 +382,11 @@ async function openRepository(path: string): Promise<void> {
   documentData = opened.document;
   dirty = false;
   snapshot = null;
-  mode = 'diff';
-  clearFile('Loading repository…');
+  singleFileMode = !!opened.singleFile;
+  showIgnored = false;
+  optedInIgnoredFolders.clear();
+  mode = singleFileMode || opened.initialFile ? 'folder' : 'diff';
+  clearFile('Loading…');
   $('root').textContent = opened.root;
   $('root').title = opened.root;
   $('export-result').hidden = true;
@@ -356,11 +402,12 @@ async function openRepository(path: string): Promise<void> {
   }
   $<HTMLInputElement>('file-filter').value = '';
   $<HTMLInputElement>('revision').value = 'HEAD';
-  await loadSnapshot(opened.initialFile ? 'folder' : 'diff');
+  await loadSnapshot(singleFileMode || opened.initialFile ? 'folder' : 'diff');
   if (opened.initialFile) await openFile({ path: opened.initialFile, oldPath: null, status: '' });
-  await refreshCommits();
+  if (!singleFileMode) await refreshCommits();
 }
 const chooseFolder = () => void run(async () => { const path = await pickFolder(); if (path) await openRepository(path); });
+const chooseFile = () => void run(async () => { const path = await pickFile(); if (path) await openRepository(path); });
 
 async function changeComments(change: () => void): Promise<void> {
   if (!documentData) return;
@@ -445,6 +492,18 @@ if (import.meta.env.MODE === 'web') {
   });
 }
 $('open-folder')?.addEventListener('click', chooseFolder);
+$('open-file')?.addEventListener('click', chooseFile);
+$('toggle-ignored')?.addEventListener('click', () => void run(async () => {
+  if (!documentData || mode !== 'folder' || singleFileMode) return;
+  showIgnored = !showIgnored;
+  optedInIgnoredFolders.clear();
+  folders.clear();
+  expandedFolders.clear();
+  if (snapshot) {
+    snapshot.files = await call<FileEntry[]>('list_folder', { root: documentData.root, directory: '', includeIgnored: showIgnored });
+    drawFiles();
+  }
+}));
 $('welcome-open')?.addEventListener('click', chooseFolder);
 $('dismiss-error').addEventListener('click', () => { $('error').hidden = true; });
 $('export').addEventListener('click', () => void run(() => persist(true)));

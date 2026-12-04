@@ -64,6 +64,7 @@ pub struct Document {
 #[serde(rename_all = "camelCase")]
 pub struct Opened {
     pub initial_file: Option<String>,
+    pub single_file: bool,
     pub root: String,
     pub temp_dir: String,
     pub document: Document,
@@ -76,6 +77,8 @@ pub struct FileEntry {
     pub old_path: Option<String>,
     pub status: String,
     pub directory: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignored: bool,
 }
 
 #[derive(Serialize)]
@@ -128,6 +131,7 @@ impl ContentPart {
 #[derive(Clone)]
 pub struct Repository {
     pub root: PathBuf,
+    pub single_file: Option<String>,
     temp_dir: Arc<tempfile::TempDir>,
 }
 
@@ -230,8 +234,33 @@ impl Repository {
             .map_err(|e| format!("Cannot create temporary comments directory: {e}"))?;
         Ok(Self {
             root,
+            single_file: None,
             temp_dir: Arc::new(temp_dir),
         })
+    }
+
+    pub fn open_single_file(target: &Path) -> Result<(Self, Opened)> {
+        let folder = target.parent().ok_or("Missing parent folder")?;
+        let name = target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("Invalid filename encoding")?
+            .to_owned();
+        relative(&name)?;
+        let temp_dir = tempfile::Builder::new()
+            .prefix("agentic-review-session-")
+            .tempdir()
+            .map_err(|e| format!("Cannot create temporary comments directory: {e}"))?;
+        let repo = Self {
+            root: folder.to_path_buf(),
+            single_file: Some(name.clone()),
+            temp_dir: Arc::new(temp_dir),
+        };
+        repo.safe_disk_path(&name)?;
+        let mut opened = repo.opened()?;
+        opened.initial_file = Some(name);
+        opened.single_file = true;
+        Ok((repo, opened))
     }
 
     pub fn root_string(&self) -> String {
@@ -249,24 +278,11 @@ impl Repository {
 
     pub fn open_target(path: &str) -> Result<(Self, Opened)> {
         let target = fs::canonicalize(path).map_err(|e| format!("Cannot open target: {e}"))?;
-        let folder = if target.is_file() {
-            target.parent().ok_or("Missing parent folder")?
-        } else {
-            &target
-        };
-        let repo = Self::open(folder.to_str().ok_or("Invalid path encoding")?)?;
-        let mut opened = repo.opened()?;
         if target.is_file() {
-            let rel = target
-                .strip_prefix(&repo.root)
-                .map_err(|_| "File outside repository")?;
-            let rel = rel
-                .to_str()
-                .ok_or("Invalid path encoding")?
-                .replace(std::path::MAIN_SEPARATOR, "/");
-            repo.safe_disk_path(&rel)?;
-            opened.initial_file = Some(rel);
+            return Self::open_single_file(&target);
         }
+        let repo = Self::open(target.to_str().ok_or("Invalid path encoding")?)?;
+        let opened = repo.opened()?;
         Ok((repo, opened))
     }
 
@@ -278,7 +294,8 @@ impl Repository {
             comments: vec![],
         };
         Ok(Opened {
-            initial_file: None,
+            initial_file: self.single_file.clone(),
+            single_file: self.single_file.is_some(),
             root: self.root_string(),
             temp_dir: self.temp_dir_string(),
             document,
@@ -321,6 +338,9 @@ impl Repository {
     }
 
     pub fn commits(&self) -> Result<Vec<Commit>> {
+        if self.single_file.is_some() {
+            return Ok(vec![]);
+        }
         if self.head()?.is_none() {
             return Ok(vec![]);
         }
@@ -349,6 +369,22 @@ impl Repository {
     }
 
     pub fn snapshot(&self, mode: Mode, revision: Option<String>) -> Result<Snapshot> {
+        if let Some(file) = &self.single_file {
+            return Ok(Snapshot {
+                context: Context {
+                    mode: Mode::Folder,
+                    base: None,
+                    revision: None,
+                },
+                files: vec![FileEntry {
+                    path: file.clone(),
+                    old_path: None,
+                    status: String::new(),
+                    directory: false,
+                    ignored: false,
+                }],
+            });
+        }
         let (base, revision) = if mode == Mode::Commit {
             let rev = self.resolve(revision.as_deref().unwrap_or("HEAD"))?;
             let parents = text(git(
@@ -395,7 +431,7 @@ impl Repository {
         if context.mode == Mode::Folder {
             return Ok(Snapshot {
                 context,
-                files: self.folder_entries("")?,
+                files: self.folder_entries("", false)?,
             });
         } else if let Some(base) = &context.base {
             let mut args = vec![
@@ -428,6 +464,7 @@ impl Repository {
                         old_path: None,
                         status: "A".into(),
                         directory: false,
+                        ignored: false,
                     },
                 );
             }
@@ -453,7 +490,20 @@ impl Repository {
     }
 
     /// Read only immediate children; never descend into a directory to populate the tree.
-    pub fn folder_entries(&self, directory: &str) -> Result<Vec<FileEntry>> {
+    pub fn folder_entries(&self, directory: &str, include_ignored: bool) -> Result<Vec<FileEntry>> {
+        if let Some(file) = &self.single_file {
+            return Ok(if directory.is_empty() {
+                vec![FileEntry {
+                    path: file.clone(),
+                    old_path: None,
+                    status: String::new(),
+                    directory: false,
+                    ignored: false,
+                }]
+            } else {
+                vec![]
+            });
+        }
         let disk = if directory.is_empty() {
             self.root.clone()
         } else {
@@ -483,6 +533,7 @@ impl Repository {
                 old_path: None,
                 status: String::new(),
                 directory: kind.is_dir(),
+                ignored: false,
             });
         }
         if !entries.is_empty() {
@@ -518,17 +569,20 @@ impl Repository {
             let ignored = text(out.stdout)?;
             let ignored: std::collections::HashSet<_> = ignored.split('\0').collect();
             let mut visible = vec![];
-            for entry in entries {
+            for mut entry in entries {
                 if ignored.contains(entry.path.as_str()) {
                     // An ignored directory can still contain tracked files.
-                    if !entry.directory
-                        || git(
+                    let has_tracked = entry.directory
+                        && !git(
                             &self.root,
                             &["ls-files", "--cached", "-z", "--", &entry.path],
                         )?
-                        .is_empty()
-                    {
-                        continue;
+                        .is_empty();
+                    if !has_tracked {
+                        if !include_ignored {
+                            continue;
+                        }
+                        entry.ignored = true;
                     }
                 }
                 visible.push(entry);
@@ -544,6 +598,23 @@ impl Repository {
         if query.is_empty() {
             return Ok(FileSearch {
                 files: vec![],
+                truncated: false,
+            });
+        }
+        if let Some(file) = &self.single_file {
+            let matches = file.to_lowercase().contains(&query.to_lowercase());
+            return Ok(FileSearch {
+                files: if matches {
+                    vec![FileEntry {
+                        path: file.clone(),
+                        old_path: None,
+                        status: String::new(),
+                        directory: false,
+                        ignored: false,
+                    }]
+                } else {
+                    vec![]
+                },
                 truncated: false,
             });
         }
@@ -598,6 +669,7 @@ impl Repository {
                 old_path: None,
                 status: String::new(),
                 directory: false,
+                ignored: false,
             });
         }
         Ok(FileSearch {
@@ -715,6 +787,17 @@ impl Repository {
         context: &Context,
     ) -> Result<FileContent> {
         relative(path)?;
+        if self.single_file.is_some() {
+            let new = self.disk_content(path)?;
+            return Ok(FileContent {
+                old: None,
+                new: new.text,
+                old_notice: None,
+                new_notice: new.notice,
+                old_image: None,
+                new_image: new.image,
+            });
+        }
         validate_context(context)?;
         let old = if context.mode == Mode::Folder {
             ContentPart::default()
@@ -858,6 +941,7 @@ fn parse_working_status(raw: &str) -> Result<Vec<FileEntry>> {
                     .to_string()
             },
             directory,
+            ignored: false,
         });
     }
     Ok(entries)
@@ -882,6 +966,7 @@ fn parse_status(raw: &str) -> Result<Vec<FileEntry>> {
             old_path,
             status: status.chars().take(1).collect(),
             directory: false,
+            ignored: false,
         });
     }
     Ok(entries)

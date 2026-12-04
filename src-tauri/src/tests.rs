@@ -91,17 +91,48 @@ impl Fixture {
 }
 
 #[test]
-fn launch_target_selects_nested_files_but_not_directories() {
+fn launch_target_opens_single_file_mode_and_directories_open_repo() {
     let f = Fixture::new();
     let rel = "docs/flight image.png";
     f.write(rel, "example");
     let target = f.dir.path().join(rel);
-    let (_, file) = Repository::open_target(target.to_str().unwrap()).unwrap();
-    assert_eq!(file.root, f.repo.root_string());
-    assert_eq!(file.initial_file.as_deref(), Some(rel));
+    let (file_repo, file) = Repository::open_target(target.to_str().unwrap()).unwrap();
+    assert!(file.single_file);
+    assert_eq!(file.initial_file.as_deref(), Some("flight image.png"));
+    let snap = file_repo.snapshot(Mode::Diff, None).unwrap();
+    assert_eq!(snap.context.mode, Mode::Folder);
+    assert_eq!(snap.files.len(), 1);
+    assert_eq!(snap.files[0].path, "flight image.png");
+    let content = file_repo
+        .content("flight image.png", None, &snap.context)
+        .unwrap();
+    assert!(content.old.is_none());
     let (_, dir) = Repository::open_target(target.parent().unwrap().to_str().unwrap()).unwrap();
+    assert!(!dir.single_file);
     assert!(dir.initial_file.is_none());
     assert!(Repository::open_target(target.with_extension("missing").to_str().unwrap()).is_err());
+
+    // Single-file mode also works outside any Git repository.
+    let outside = tempfile::tempdir().unwrap();
+    let standalone = outside.path().join("notes.md");
+    fs::write(&standalone, "# Hello\n").unwrap();
+    let (standalone_repo, opened) =
+        Repository::open_target(standalone.to_str().unwrap()).unwrap();
+    assert!(opened.single_file);
+    assert_eq!(opened.initial_file.as_deref(), Some("notes.md"));
+    let text = standalone_repo
+        .content(
+            "notes.md",
+            None,
+            &Context {
+                mode: Mode::Folder,
+                base: None,
+                revision: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(text.new.as_deref(), Some("# Hello\n"));
+    assert!(text.old.is_none());
 }
 
 #[test]
@@ -159,7 +190,7 @@ fn diff_keeps_untracked_directories_collapsed_and_excludes_cancelled_changes() {
     assert_eq!(snapshot.files[0].path, "untracked");
     assert_eq!(snapshot.files[0].status, "?");
     assert!(snapshot.files[0].directory);
-    let children = f.repo.folder_entries("untracked").unwrap();
+    let children = f.repo.folder_entries("untracked", false).unwrap();
     assert_eq!(children.len(), 1);
     assert_eq!(children[0].path, "untracked/deep");
     assert!(children[0].directory);
@@ -251,7 +282,7 @@ fn folder_honors_ignores_and_excludes_deleted_and_exports() {
     let paths: Vec<_> = snapshot.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, vec!["src", ".gitignore", "new.txt"]);
     assert!(snapshot.files[0].directory);
-    let nested = f.repo.folder_entries("src").unwrap();
+    let nested = f.repo.folder_entries("src", false).unwrap();
     assert_eq!(nested.len(), 1);
     assert_eq!(nested[0].path, "src/a.ts");
     assert!(!nested[0].directory);
@@ -266,15 +297,22 @@ fn folder_loading_is_shallow_and_preserves_tracked_ignored_files() {
     f.write(".gitignore", "tracked/\nignored/\n");
     f.write("ignored/a.json", "{}");
     f.write("deep/a/b/c/d/file.json", "{}");
-    let entries = f.repo.folder_entries("").unwrap();
+    let entries = f.repo.folder_entries("", false).unwrap();
     assert!(entries.iter().any(|e| e.path == "deep" && e.directory));
     assert!(entries.iter().any(|e| e.path == "tracked" && e.directory));
     assert!(!entries
         .iter()
         .any(|e| e.path.contains('/') || e.path == "ignored"));
-    assert_eq!(f.repo.folder_entries("tracked").unwrap().len(), 2);
+    assert_eq!(f.repo.folder_entries("tracked", false).unwrap().len(), 2);
+    let with_ignored = f.repo.folder_entries("", true).unwrap();
+    let ignored_dir = with_ignored.iter().find(|e| e.path == "ignored").unwrap();
+    assert!(ignored_dir.directory && ignored_dir.ignored);
+    let ignored_children = f.repo.folder_entries("ignored", true).unwrap();
+    assert_eq!(ignored_children.len(), 1);
+    assert_eq!(ignored_children[0].path, "ignored/a.json");
+    assert!(ignored_children[0].ignored);
     for path in ["../outside", ".git", "/absolute", "deep/../tracked"] {
-        assert!(f.repo.folder_entries(path).is_err());
+        assert!(f.repo.folder_entries(path, false).is_err());
     }
 }
 

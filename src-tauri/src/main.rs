@@ -69,9 +69,11 @@ async fn list_folder(
     state: State<'_, AppState>,
     root: String,
     directory: String,
+    include_ignored: Option<bool>,
 ) -> Result<Vec<FileEntry>> {
     let repo = with_repo(&state, &root, |repo| Ok(repo.clone()))?;
-    tauri::async_runtime::spawn_blocking(move || repo.folder_entries(&directory))
+    let include = include_ignored.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || repo.folder_entries(&directory, include))
         .await
         .map_err(|e| e.to_string())?
 }

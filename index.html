@@ -17,7 +17,7 @@
         <select id="text-size"><option value="standard">Standard</option><option value="large">Large</option><option value="extra-large">Extra large</option></select>
       </div>
     </div>
-    <div class="header-actions"><button id="open-folder">Open folder…</button><button id="copy-comments" disabled>Copy all comments</button><button id="export" class="primary" disabled>Export comments</button></div>
+    <div class="header-actions"><button id="open-folder">Open folder…</button><button id="open-file">Open file…</button><button id="copy-comments" disabled>Copy all comments</button><button id="export" class="primary" disabled>Export comments</button></div>
     <span id="appearance-status" class="sr-only" role="status"></span>
   </header>
   <div class="repository-bar"><span class="repository-label">Repository</span><span id="root" class="root-label">No repository open</span></div>
@@ -47,7 +47,7 @@
   </section>
   <div class="workspace">
     <aside id="files-panel" class="files-panel" aria-label="Files">
-      <div class="panel-heading"><strong>Files</strong><span id="file-count" class="badge">0</span></div>
+      <div class="panel-heading"><strong>Files</strong><span id="file-count" class="badge">0</span><button id="toggle-ignored" type="button" class="ignored-toggle" aria-pressed="false" hidden title="Show gitignored files and folders (opt-in per folder)">Gitignored</button></div>
       <input id="file-filter" type="search" placeholder="Search files… e.g. *.json" aria-label="Filter files" maxlength="512" title="Search filenames or paths. Use * for any characters and ? for one character." />
       <div id="files"></div>
       <div id="files-note" class="panel-foot">Choose a Git repository to begin.</div>
