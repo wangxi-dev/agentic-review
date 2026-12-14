@@ -22,4 +22,4 @@ lto = false
 opt-level = 0
 
 [profile.release.package."*"]
-opt-level = 3
+opt-level = 1

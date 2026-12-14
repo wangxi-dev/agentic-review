@@ -1,4 +1,4 @@
-import type { Commit, Context, FileContent, FileEntry, FileSearch, Mode, Opened, ReviewDocument, Snapshot } from './types';
+import type { Commit, ContentMatch, ContentSearch, ContentSearchFile, Context, FileContent, FileEntry, FileSearch, Mode, Opened, ReviewDocument, Snapshot } from './types';
 import { fileMatcher } from './files';
 import sampleJs from '../examples/sample.js?raw';
 import sampleMd from '../examples/sample.md?raw';
@@ -175,6 +175,36 @@ export async function call<T>(command: string, args: Record<string, unknown> = {
     const matcher = fileMatcher(String(args.query ?? ''));
     const files = workingFiles.filter(file => matcher(file.path)).map(file => ({ path: file.path, oldPath: null, status: '' }));
     return { files, truncated: false } satisfies FileSearch as T;
+  }
+  if (command === 'search_content') {
+    const query = String(args.query ?? '').trim().toLowerCase();
+    const context = args.context as Context;
+    if (!query) return { results: [], totalMatches: 0, truncated: false } satisfies ContentSearch as T;
+    const filesForContext: FileEntry[] = context.mode === 'commit'
+      ? (context.revision === COMMIT_PREVIOUS
+        ? [{ path: 'examples/sample.html', oldPath: null, status: 'A' }, { path: 'examples/oneline.json', oldPath: null, status: 'A' }]
+        : [{ path: 'examples/sample.js', oldPath: null, status: 'M' }, { path: 'markdown/compare.md', oldPath: null, status: 'M' }])
+      : context.mode === 'folder'
+        ? workingFiles.map(file => ({ path: file.path, oldPath: null, status: '' }))
+        : workingFiles;
+    const results: ContentSearchFile[] = [];
+    let totalMatches = 0;
+    for (const file of filesForContext) {
+      const content = readExample(file.path, context);
+      const source = file.status === 'D' ? content.old : content.new;
+      if (!source) continue;
+      const matches: ContentMatch[] = [];
+      let moreMatches = 0;
+      const lines = source.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        if (!lines[i].toLowerCase().includes(query)) continue;
+        totalMatches++;
+        if (matches.length < 20) matches.push({ line: i + 1, text: lines[i].trim().slice(0, 160) });
+        else moreMatches++;
+      }
+      if (matches.length) results.push({ file, matches, moreMatches });
+    }
+    return { results, totalMatches, truncated: false } satisfies ContentSearch as T;
   }
   if (command === 'review_snapshot') {
     const mode = args.mode as Mode;

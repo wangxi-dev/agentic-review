@@ -23,6 +23,10 @@ export interface ReviewDocument {
 export interface Opened { root: string; tempDir: string; document: ReviewDocument; initialFile?: string | null; singleFile?: boolean }
 export interface FileEntry { path: string; oldPath: string | null; status: string; directory?: boolean; ignored?: boolean }
 export interface FileSearch { files: FileEntry[]; truncated: boolean }
+export interface ContentMatch { line: number; text: string }
+export interface ContentSearchFile { file: FileEntry; matches: ContentMatch[]; moreMatches: number }
+export interface ContentSearch { results: ContentSearchFile[]; totalMatches: number; truncated: boolean }
+export type SearchMode = 'name' | 'content';
 export interface Snapshot { context: Context; files: FileEntry[] }
 export interface Commit { hash: string; subject: string; author: string; date: string }
 export interface FileContent {

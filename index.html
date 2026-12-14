@@ -48,7 +48,13 @@
   <div class="workspace">
     <aside id="files-panel" class="files-panel" aria-label="Files">
       <div class="panel-heading"><strong>Files</strong><span id="file-count" class="badge">0</span><button id="toggle-ignored" type="button" class="ignored-toggle" aria-pressed="false" hidden title="Show gitignored files and folders (opt-in per folder)">Gitignored</button></div>
-      <input id="file-filter" type="search" placeholder="Search files… e.g. *.json" aria-label="Filter files" maxlength="512" title="Search filenames or paths. Use * for any characters and ? for one character." />
+      <div class="search-controls">
+        <div class="search-mode-switch" role="group" aria-label="Search scope">
+          <button type="button" data-search-mode="name" class="active" aria-pressed="true" title="Search by filename or path (* and ? wildcards)">File name</button>
+          <button type="button" data-search-mode="content" aria-pressed="false" title="Search inside file contents (Ctrl+Shift+F)">Content</button>
+        </div>
+        <input id="file-filter" type="search" placeholder="Search files… e.g. *.json" aria-label="Filter files" maxlength="512" title="Search filenames or paths. Use * for any characters and ? for one character." />
+      </div>
       <div id="files"></div>
       <div id="files-note" class="panel-foot">Choose a Git repository to begin.</div>
     </aside>
@@ -56,6 +62,14 @@
     <main class="viewer-panel">
       <div class="viewer-toolbar"><span id="file-path">Review workspace</span><div id="view-tabs" class="mode-switch small"></div></div>
       <div id="file-meta" class="file-meta" hidden></div>
+      <div id="file-find-bar" class="file-find-bar" role="search" aria-label="Find in file" hidden>
+        <input id="file-find-input" type="search" placeholder="Find in file…" aria-label="Find in file" maxlength="512" />
+        <button id="file-find-case" type="button" class="find-case-btn" aria-pressed="false" title="Match case">Aa</button>
+        <span id="file-find-count" class="find-count" aria-live="polite"></span>
+        <button id="file-find-prev" type="button" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled>↑</button>
+        <button id="file-find-next" type="button" title="Next match (Enter)" aria-label="Next match" disabled>↓</button>
+        <button id="file-find-close" type="button" title="Close (Escape)" aria-label="Close find bar">×</button>
+      </div>
       <div id="content">
         <div class="welcome"><span class="welcome-icon">ar</span><h1>Your code. Your review.</h1><p>Open a Git repository to explore changes,<br>read a commit, or review the whole folder.</p><button id="welcome-open" class="primary">Choose repository…</button><p class="hint">Or launch <code>agentic-review.exe [path]</code></p><div class="welcome-features"><span>Syntax-highlighted source</span><span>Documents & image previews</span><span>Temporary session comments</span></div></div>
       </div>

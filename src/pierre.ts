@@ -98,7 +98,7 @@ export function renderPierre(host: HTMLElement, options: {
       hunkSeparators: 'line-info',
       tokenizeMaxLength: 250000,
       disableErrorHandling: true,
-      unsafeCSS: '[data-column-number][role="button"] { cursor: pointer; } [data-column-number]:focus-visible { outline: 2px solid var(--diffs-fg); outline-offset: -2px; } pre { font-weight: 600; }',
+      unsafeCSS: '[data-column-number][role="button"] { cursor: pointer; } [data-column-number]:focus-visible { outline: 2px solid var(--diffs-fg); outline-offset: -2px; } pre { font-weight: 600; } mark.find-match { background: #ffe58f; color: #101c2f; border-radius: 2px; } mark.find-match-current { background: #ff9c2a; color: #101c2f; outline: 2px solid #b55400; }',
       onLineNumberClick: ({ lineNumber, annotationSide, event }) =>
         anchorLine(lineNumber, annotationSide === 'deletions' ? 'old' : 'new', event.shiftKey),
       renderAnnotation: ({ metadata: comment }) => {

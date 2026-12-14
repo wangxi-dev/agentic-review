@@ -39,6 +39,12 @@
   --syntax-title: #5534a3;
   --syntax-attribute: #775009;
   --syntax-comment: #4e6070;
+  --gutter-bg: #f4f7fb;
+  --line-hover: #f0f4fa;
+  --find-bg: #ffe58f;
+  --find-ink: #101c2f;
+  --find-current-bg: #ff9c2a;
+  --find-current-ink: #101c2f;
   --shadow: 0 2px 6px #1428440a;
   color: var(--ink);
   background: var(--canvas);
@@ -81,6 +87,12 @@
   --syntax-title: #ddc8ff;
   --syntax-attribute: #f4d392;
   --syntax-comment: #b8c7dc;
+  --gutter-bg: #141c28;
+  --line-hover: #212e40;
+  --find-bg: #6b5314;
+  --find-ink: #fff4cc;
+  --find-current-bg: #d97706;
+  --find-current-ink: #ffffff;
   --shadow: none;
 }
 
@@ -230,7 +242,26 @@ diffs-container.pierre-view { display: block; }
 .ignored-tag { font-size: .733rem; font-weight: 650; font-style: normal; color: var(--muted); background: var(--badge); border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
 .ignored-folder-action { margin: 4px 0 6px; padding: .35rem .65rem; font-size: .833rem; width: calc(100% - 8px); text-align: left; }
 .panel-foot { margin-top: auto; color: var(--muted); font-size: .867rem; font-weight: 500; line-height: 1.65; padding: 13px 16px; border-top: 1px solid var(--border); }
-#file-filter { margin: 0 12px 14px; width: calc(100% - 24px); font-size: .933rem; }
+#file-filter { margin: 0; width: 100%; font-size: .933rem; }
+.search-controls { display: flex; flex-direction: column; gap: 8px; margin: 0 12px 12px; }
+.search-mode-switch { display: grid; grid-template-columns: 1fr 1fr; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+.search-mode-switch button { border: 1px solid transparent; background: transparent; color: var(--muted); padding: .3rem .5rem; font-size: .833rem; font-weight: 650; border-radius: 5px; }
+.search-mode-switch button.active { background: var(--selected); color: var(--selected-ink); border-color: var(--border-strong); font-weight: 750; }
+.search-mode-switch button:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
+.search-result-group { margin-bottom: 10px; }
+.search-result-summary { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 6px; color: var(--strong); font-size: .867rem; font-weight: 700; cursor: pointer; list-style: none; }
+.search-result-summary:hover { background: var(--hover); }
+.search-result-summary > .icon { margin-right: 0; }
+.search-file-label { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.search-file-dir { font-size: .767rem; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-match-count { font-size: .767rem; padding: 1px 6px; }
+.search-matches { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 1px solid var(--border); margin-left: 6px; }
+.search-match { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; border-radius: 5px; padding: 5px 8px; font: 550 .833rem/1.45 "Cascadia Code", Consolas, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; }
+.search-match:hover { background: var(--hover); border-color: var(--border); }
+.search-match-line { flex: 0 0 auto; color: var(--muted); font-weight: 700; min-width: 2.5rem; }
+.search-match-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.search-match-text mark { background: var(--find-bg); color: var(--find-ink); border-radius: 2px; padding: 0 2px; font-weight: 700; }
+.search-more { padding: 4px 8px; font-size: .8rem; color: var(--muted); font-style: italic; }
 #files { overflow: auto; flex: 1; padding: 0 8px 14px; }
 .file-group { margin-bottom: 8px; }
 .folder-children { padding-left: 12px; border-left: 1px solid var(--border); }
@@ -253,6 +284,22 @@ diffs-container.pierre-view { display: block; }
 .viewer-toolbar { min-height: 64px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--surface); }
 #file-path { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 .933rem "Cascadia Code", Consolas, monospace; color: var(--strong); }
 .file-meta { padding: 10px 18px; color: var(--muted); font-size: .867rem; border-bottom: 1px solid var(--border); background: var(--panel); overflow-wrap: anywhere; }
+.file-find-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+#file-find-input { flex: 1 1 200px; max-width: 340px; padding: .35rem .6rem; font-size: .9rem; }
+.file-find-bar button { padding: .3rem .55rem; font-size: .867rem; min-width: 2rem; }
+.find-case-btn[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); border-color: var(--accent); font-weight: 750; }
+.find-count { font-size: .833rem; font-weight: 650; color: var(--muted); min-width: 4.5rem; text-align: center; }
+.toolbar-action { font-size: .867rem !important; color: var(--ink) !important; }
+mark.find-match { background: var(--find-bg); color: var(--find-ink); border-radius: 2px; padding: 0 1px; }
+mark.find-match-current { background: var(--find-current-bg); color: var(--find-current-ink); outline: 2px solid var(--accent); border-radius: 2px; }
 #content { flex: 1; overflow: auto; position: relative; min-height: 0; }
 .welcome { padding: 60px 30px 35px; text-align: center; max-width: 780px; margin: auto; color: var(--muted); }
 .welcome-icon { margin: auto; width: 64px; height: 64px; font-size: 2rem; border-radius: 16px; }
@@ -266,11 +313,47 @@ diffs-container.pierre-view { display: block; }
 .notice { padding: 13px 18px; font-size: .933rem; color: var(--ink); background: var(--hunk); border-bottom: 1px solid var(--border); white-space: pre-wrap; line-height: 1.7; }
 
 /* Source and diff use the same substantial type in both themes. */
-.code-table { font: 600 1.067rem/1.8 "Cascadia Code", Consolas, "Liberation Mono", monospace; min-width: max-content; padding: 12px 0; }
-.code-line { display: flex; min-height: 1.8em; }
-.code-line code { display: block; white-space: pre; tab-size: 4; padding: 0 18px; flex: 1; color: var(--ink); font: inherit; }
-.line-number { flex: 0 0 3.8rem; display: block; text-align: right; border: 0; border-right: 1px solid var(--border); border-radius: 0; padding: 0 .8rem; background: transparent; color: var(--muted); font: inherit; user-select: none; }
+.code-table { font: 600 1.033rem/1.75 "Cascadia Code", "JetBrains Mono", Consolas, "Liberation Mono", monospace; min-width: max-content; padding: 10px 0 24px; }
+.code-line { display: flex; align-items: stretch; min-height: 1.75em; transition: background-color 80ms ease; }
+.code-table.source .code-line:hover { background: var(--line-hover); }
+.code-line code { display: block; white-space: pre; tab-size: 4; padding: 0 18px 0 12px; flex: 1; color: var(--ink); font: inherit; }
+.line-number { flex: 0 0 4rem; display: block; text-align: right; border: 0; border-right: 1px solid var(--border); border-radius: 0; padding: 0 .75rem; background: var(--gutter-bg); color: var(--muted); font: inherit; font-variant-numeric: tabular-nums; user-select: none; }
 .line-number:hover { background: var(--selected); color: var(--selected-ink); }
+.fold-gutter { flex: 0 0 1.6rem; display: flex; align-items: center; justify-content: center; background: var(--gutter-bg); border-right: 1px solid var(--border); user-select: none; }
+.fold-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .85rem;
+  line-height: 1;
+  transition: transform 120ms ease, background-color 100ms ease, color 100ms ease;
+}
+.fold-toggle:hover { background: var(--selected); color: var(--selected-ink); }
+.fold-toggle.collapsed { transform: rotate(-90deg); color: var(--accent); }
+.fold-placeholder {
+  flex: 0 0 auto;
+  align-self: center;
+  margin-right: 14px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--badge);
+  color: var(--selected-ink);
+  font: 650 .8rem/1.4 "Segoe UI", system-ui, sans-serif;
+}
+.fold-placeholder:hover { background: var(--selected); border-color: var(--accent); }
+@keyframes line-flash {
+  0% { background: var(--find-bg); }
+  100% { background: transparent; }
+}
+.search-highlight-line { animation: line-flash 1.6s ease-out; box-shadow: inset 4px 0 var(--accent); }
 .diff-marker { flex: 0 0 1.8rem; text-align: center; white-space: pre; user-select: none; font: inherit; font-weight: 750; color: var(--ink); }
 .code-line.added { background: var(--added-bg); }
 .code-line.removed { background: var(--removed-bg); }

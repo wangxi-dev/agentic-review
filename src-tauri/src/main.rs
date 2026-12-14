@@ -5,8 +5,8 @@ mod repository;
 mod tests;
 
 use repository::{
-    Commit, Context, Document, FileContent, FileEntry, FileSearch, Mode, Opened, Repository,
-    Result, Snapshot,
+    Commit, ContentSearch, Context, Document, FileContent, FileEntry, FileSearch, Mode, Opened,
+    Repository, Result, Snapshot,
 };
 use std::sync::Mutex;
 use tauri::{Manager, RunEvent, State};
@@ -91,6 +91,19 @@ async fn search_files(
 }
 
 #[tauri::command]
+async fn search_content(
+    state: State<'_, AppState>,
+    root: String,
+    query: String,
+    context: Context,
+) -> Result<ContentSearch> {
+    let repo = with_repo(&state, &root, |repo| Ok(repo.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || repo.search_content(&query, &context))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn read_file(
     state: State<'_, AppState>,
     root: String,
@@ -126,6 +139,7 @@ fn main() {
             review_snapshot,
             list_folder,
             search_files,
+            search_content,
             read_file,
             save_comments,
             comments_markdown

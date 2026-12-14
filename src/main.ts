@@ -1,12 +1,13 @@
 import { call, pickFolder, pickFile, ask, handleClose } from './bridge';
-import { element, canPreview, isImage, renderContent } from './render';
+import { element, canPreview, isImage, renderContent, foldAll, unfoldAll, unfoldLine, unfoldNode, hasFoldRanges } from './render';
 import { connectAppearanceControls } from './appearance';
 import { connectSidePanels } from './side-panels';
+import { createFileFind } from './file-find';
 import { disposePierre, parseDiffStyle, selectPierre, type DiffStyle } from './pierre';
 import { connectIcons, fileIcon, icon } from './icons';
 import { fileMatcher, fileStatus } from './files';
 import { anchorLabel, contextLabel, sameContext } from './types';
-import type { Anchor, Commit, Context, FileContent, FileEntry, FileSearch, Mode, Opened, ReviewComment, ReviewDocument, Snapshot, View } from './types';
+import type { Anchor, Commit, ContentSearch, Context, FileContent, FileEntry, FileSearch, Mode, Opened, ReviewComment, ReviewDocument, SearchMode, Snapshot, View } from './types';
 import './styles.css';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -30,11 +31,18 @@ const optedInIgnoredFolders = new Set<string>();
 let activeContext: Context | null = null;
 const folders = new Map<string, FileEntry[]>();
 const expandedFolders = new Set<string>();
+let searchMode: SearchMode = 'name';
 let searchResult: FileSearch | null = null;
+let contentSearchResult: ContentSearch | null = null;
 let searchVersion = 0;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searching = false;
 const draft = () => $('comment-text') as HTMLTextAreaElement;
+const fileFind = createFileFind({
+  bar: $('file-find-bar'),
+  contentHost: $('content'),
+  onRevealNode: node => unfoldNode($('content'), node),
+});
 
 function showError(error: unknown): void {
   $('error-text').textContent = String(error);
@@ -49,6 +57,12 @@ function controls(): void {
   $('copy-export-path').toggleAttribute('disabled', busy);
   $('refresh').toggleAttribute('disabled', busy || !opened);
   $<HTMLInputElement>('file-filter').disabled = busy || !opened || singleFileMode;
+  document.querySelectorAll<HTMLButtonElement>('[data-search-mode]').forEach(button => {
+    button.disabled = busy || !opened || singleFileMode;
+    const active = button.dataset.searchMode === searchMode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
   document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(button => {
     button.disabled = busy || !opened || singleFileMode;
     button.classList.toggle('active', button.dataset.mode === mode);
@@ -137,6 +151,8 @@ function drawContent(): void {
     if (!$('comments-panel').hidden) draft().focus();
   } });
   updateAnchor();
+  drawTabs();
+  fileFind.refresh();
 }
 function drawTabs(): void {
   const tabs = $('view-tabs');
@@ -152,7 +168,7 @@ function drawTabs(): void {
     const button = element('button', view === name ? 'active' : '', label);
     button.prepend(icon(name === 'diff' ? 'diff' : name === 'preview' ? 'preview' : 'source'));
     button.setAttribute('aria-pressed', String(view === name));
-    button.addEventListener('click', () => { view = name; drawTabs(); drawContent(); });
+    button.addEventListener('click', () => { view = name; drawContent(); });
     tabs.append(button);
   }
   if (view === 'diff' && !isImage(selected.path)) {
@@ -177,8 +193,26 @@ function drawTabs(): void {
     const button = element('button', view === 'pretty' ? 'active' : '', view === 'pretty' ? 'Original JSON' : 'Prettify JSON');
     button.setAttribute('aria-pressed', String(view === 'pretty'));
     button.title = 'Format JSON for viewing without changing the file. Use Source for line comments.';
-    button.addEventListener('click', () => { view = view === 'pretty' ? 'source' : 'pretty'; drawTabs(); drawContent(); });
+    button.addEventListener('click', () => { view = view === 'pretty' ? 'source' : 'pretty'; drawContent(); });
     tabs.append(button);
+  }
+  if (!isImage(selected.path) && (view === 'source' || view === 'pretty') && hasFoldRanges($('content'))) {
+    const foldBtn = element('button', 'toolbar-action', 'Fold all');
+    foldBtn.type = 'button';
+    foldBtn.title = 'Collapse all foldable code blocks';
+    foldBtn.addEventListener('click', () => foldAll($('content')));
+    const unfoldBtn = element('button', 'toolbar-action', 'Unfold all');
+    unfoldBtn.type = 'button';
+    unfoldBtn.title = 'Expand all collapsed code blocks';
+    unfoldBtn.addEventListener('click', () => unfoldAll($('content')));
+    tabs.append(foldBtn, unfoldBtn);
+  }
+  if (!isImage(selected.path)) {
+    const findBtn = element('button', `toolbar-action${fileFind.isOpen() ? ' active' : ''}`, 'Find');
+    findBtn.type = 'button';
+    findBtn.title = 'Search in this file (Ctrl+F)';
+    findBtn.addEventListener('click', () => fileFind.open());
+    tabs.append(findBtn);
   }
 }
 function fileButton(file: FileEntry): HTMLButtonElement {
@@ -256,10 +290,108 @@ function drawFolder(host: HTMLElement, files: FileEntry[]): void {
     host.append(group);
   }
 }
+function highlightedSnippet(snippet: string, query: string): HTMLElement {
+  const span = element('span', 'search-match-text');
+  const lower = snippet.toLowerCase();
+  const needle = query.toLowerCase();
+  let pos = 0;
+  while (needle && pos < snippet.length) {
+    const idx = lower.indexOf(needle, pos);
+    if (idx === -1) {
+      span.append(snippet.slice(pos));
+      return span;
+    }
+    if (idx > pos) span.append(snippet.slice(pos, idx));
+    span.append(element('mark', '', snippet.slice(idx, idx + needle.length)));
+    pos = idx + needle.length;
+  }
+  if (pos < snippet.length) span.append(snippet.slice(pos));
+  return span;
+}
+
+function jumpToFileLine(file: FileEntry, line: number): void {
+  void run(async () => {
+    if (!(await canNavigate())) return;
+    await openFile(file);
+    if (view !== 'source') {
+      view = 'source';
+      drawContent();
+    }
+    const side = file.status === 'D' ? 'old' : 'new';
+    unfoldLine($('content'), line);
+    const target = document.querySelector<HTMLElement>(`#content [data-${side}="${line}"]`)
+      ?? document.querySelector<HTMLElement>(`#content .code-line[data-line-index="${line - 1}"]`);
+    if (target) {
+      target.scrollIntoView({ block: 'center' });
+      target.classList.remove('search-highlight-line');
+      void target.offsetWidth;
+      target.classList.add('search-highlight-line');
+    }
+  });
+}
+
+function drawContentSearchResults(host: HTMLElement, query: string): void {
+  if (searching) {
+    $('file-count').textContent = '…';
+    host.append(element('div', 'empty-small', mode === 'folder' ? 'Searching file contents…' : 'Searching changed file contents…'));
+    return;
+  }
+  const results = contentSearchResult?.results ?? [];
+  const total = contentSearchResult?.totalMatches ?? 0;
+  $('file-count').textContent = `${total}${contentSearchResult?.truncated ? '+' : ''}`;
+  if (contentSearchResult?.truncated) {
+    host.append(element('div', 'notice', 'Showing the first 500 matches. Refine your search.'));
+  }
+  if (!results.length) {
+    host.append(element('div', 'empty-small', 'No content matches found.'));
+    return;
+  }
+  for (const item of results) {
+    const details = element('details', 'file-group search-result-group');
+    details.open = true;
+    const summary = element('summary', 'search-result-summary');
+    const status = fileStatus(item.file.status);
+    if (item.file.status) {
+      const marker = element('span', `file-status status-${item.file.status}`, status.symbol);
+      marker.title = status.label;
+      summary.append(marker);
+    }
+    summary.append(fileIcon(item.file.path));
+    const slash = item.file.path.lastIndexOf('/');
+    const nameWrap = element('span', 'search-file-label');
+    nameWrap.append(element('span', 'file-name', item.file.path.slice(slash + 1)));
+    if (slash >= 0) nameWrap.append(element('span', 'search-file-dir', item.file.path.slice(0, slash)));
+    summary.append(nameWrap, element('span', 'badge search-match-count', String(item.matches.length + item.moreMatches)));
+    summary.title = item.file.path;
+    details.append(summary);
+
+    const list = element('div', 'search-matches');
+    for (const match of item.matches) {
+      const btn = element('button', 'search-match');
+      btn.type = 'button';
+      btn.dataset.path = item.file.path;
+      btn.dataset.line = String(match.line);
+      btn.title = `${item.file.path}:${match.line}`;
+      btn.append(element('span', 'search-match-line', `L${match.line}`), highlightedSnippet(match.text, query));
+      btn.addEventListener('click', () => jumpToFileLine(item.file, match.line));
+      list.append(btn);
+    }
+    if (item.moreMatches > 0) {
+      list.append(element('div', 'search-more', `+${item.moreMatches} more match${item.moreMatches === 1 ? '' : 'es'} in this file`));
+    }
+    details.append(list);
+    host.append(details);
+  }
+}
+
 function drawFiles(): void {
   const host = $('files');
   host.replaceChildren();
   const filter = $<HTMLInputElement>('file-filter').value.trim();
+  if (searchMode === 'content' && filter) {
+    drawContentSearchResults(host, filter);
+    return;
+  }
   if (mode === 'folder' && !filter) {
     $('file-count').textContent = String(snapshot?.files.length ?? 0);
     drawFolder(host, snapshot?.files ?? []);
@@ -313,9 +445,10 @@ async function openFile(file: FileEntry, context = snapshot?.context): Promise<v
   $('file-path').title = file.path;
   $('file-meta').hidden = false;
   $('file-meta').textContent = `${singleFileMode ? 'Single file' : contextLabel(effectiveContext)}${file.ignored ? ' · Gitignored' : ''}${file.oldPath ? ` · Renamed from ${file.oldPath}` : ''}${file.status === 'D' ? ' · Deleted' : ''}`;
-  drawFiles(); drawTabs(); drawContent(); drawComments();
+  drawFiles(); drawContent(); drawComments();
 }
 function clearFile(message: string): void {
+  fileFind.close();
   disposePierre($('content'));
   selected = null; content = null; activeContext = null;
   $('file-path').textContent = 'Review workspace';
@@ -339,6 +472,7 @@ async function loadSnapshot(nextMode = mode): Promise<void> {
   clearTimeout(searchTimer);
   searching = false;
   searchResult = null;
+  contentSearchResult = null;
   folders.clear();
   expandedFolders.clear();
   optedInIgnoredFolders.clear();
@@ -349,7 +483,10 @@ async function loadSnapshot(nextMode = mode): Promise<void> {
     if ([...select.options].some(option => option.value === next.context.revision)) select.value = next.context.revision;
   }
   $('context-label').textContent = singleFileMode ? 'Single file' : contextLabel(next.context);
-  $('files-note').textContent = singleFileMode ? 'Single-file review · raw and preview modes' : mode === 'folder' ? 'Expand folders to load · search all filenames · * and ? wildcards' : mode === 'commit' ? 'Committed snapshot · first-parent comparison' : 'Staged + unstaged + untracked · vs HEAD';
+  if (searchMode === 'content') {
+    $<HTMLInputElement>('file-filter').placeholder = mode === 'folder' ? 'Search in all files…' : 'Search in changed files…';
+  }
+  $('files-note').textContent = singleFileMode ? 'Single-file review · raw and preview modes' : mode === 'folder' ? 'Expand folders · search filenames or content (Ctrl+Shift+F)' : mode === 'commit' ? 'Committed snapshot · search changed filenames or content' : 'Staged + unstaged + untracked · search changed files or content';
   clearFile(next.files.length ? 'Select a file to begin reviewing.' : mode === 'diff' ? 'Nothing to review — your working tree is clean.' : 'No files in this review.');
   drawFiles();
   const file = mode === 'folder' ? undefined : next.files.find(f => !f.directory && f.path === previous) ?? next.files.find(f => !f.directory);
@@ -434,7 +571,8 @@ function drawComments(): void {
       anchor = { side: comment.side, line: comment.line, endLine: comment.endLine, quote: comment.quote };
       if (comment.quote) view = 'preview';
       else if (comment.line !== null) view = comment.side === 'old' && content?.new !== null ? 'diff' : 'source';
-      drawTabs(); drawContent();
+      drawContent();
+      if (comment.line !== null) unfoldLine($('content'), comment.line);
       const target = document.querySelector<HTMLElement>(`#content [data-${comment.side}="${comment.line}"]`);
       target?.scrollIntoView({ block: 'center' });
     }));
@@ -519,11 +657,50 @@ $('copy-comments').addEventListener('click', () => void run(async () => {
   $('save-status').textContent = `Copied all ${documentData.comments.length} comment(s) · Markdown`;
 }));
 $('refresh').addEventListener('click', () => void run(async () => { if (await canNavigate()) { await loadSnapshot(); await refreshCommits(); } }));
+function setSearchMode(next: SearchMode): void {
+  if (searchMode === next) return;
+  searchMode = next;
+  const input = $<HTMLInputElement>('file-filter');
+  if (searchMode === 'content') {
+    input.placeholder = mode === 'folder' ? 'Search in all files…' : 'Search in changed files…';
+    input.title = 'Search inside file contents (case-insensitive)';
+  } else {
+    input.placeholder = 'Search files… e.g. *.json';
+    input.title = 'Search filenames or paths. Use * for any characters and ? for one character.';
+  }
+  controls();
+  filterFiles();
+}
+document.querySelectorAll<HTMLButtonElement>('[data-search-mode]').forEach(button => {
+  button.addEventListener('click', () => setSearchMode(button.dataset.searchMode as SearchMode));
+});
 function filterFiles(): void {
   clearTimeout(searchTimer);
   const version = ++searchVersion;
   const query = $<HTMLInputElement>('file-filter').value.trim();
   searchResult = null;
+  contentSearchResult = null;
+  if (searchMode === 'content') {
+    searching = !!query && !!snapshot;
+    drawFiles();
+    if (!searching || !documentData || !snapshot) return;
+    const root = documentData.root;
+    const context = snapshot.context;
+    searchTimer = setTimeout(() => {
+      void call<ContentSearch>('search_content', { root, query, context }).then(result => {
+        if (version !== searchVersion) return;
+        contentSearchResult = result;
+        searching = false;
+        drawFiles();
+      }).catch(error => {
+        if (version !== searchVersion) return;
+        searching = false;
+        drawFiles();
+        showError(error);
+      });
+    }, 250);
+    return;
+  }
   searching = mode === 'folder' && !!query;
   drawFiles();
   if (!searching || !documentData) return;
@@ -582,8 +759,31 @@ $('comment-form').addEventListener('submit', event => {
 });
 draft().addEventListener('keydown', event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') $('comment-form').dispatchEvent(new Event('submit', { cancelable: true })); });
 document.addEventListener('keydown', event => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'o') { event.preventDefault(); chooseFolder(); }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void run(() => persist(true)); }
+  const mod = event.ctrlKey || event.metaKey;
+  if (mod && event.key.toLowerCase() === 'o') { event.preventDefault(); chooseFolder(); }
+  if (mod && event.key.toLowerCase() === 's') { event.preventDefault(); void run(() => persist(true)); }
+  if (mod && event.shiftKey && event.key.toLowerCase() === 'f') {
+    if (documentData && !singleFileMode) {
+      event.preventDefault();
+      if ($('files-panel').hidden) $('files-toggle').click();
+      setSearchMode('content');
+      const input = $<HTMLInputElement>('file-filter');
+      input.focus();
+      input.select();
+    }
+    return;
+  }
+  if (mod && !event.shiftKey && event.key.toLowerCase() === 'f') {
+    if (selected && !isImage(selected.path)) {
+      event.preventDefault();
+      fileFind.open();
+    }
+    return;
+  }
+  if (event.key === 'Escape' && fileFind.isOpen()) {
+    event.preventDefault();
+    fileFind.close();
+  }
 });
 
 controls();

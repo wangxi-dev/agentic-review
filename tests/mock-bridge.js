@@ -23,7 +23,7 @@ export async function call(command, args = {}) {
     { hash: initial, subject: 'Initial commit', author: 'Reviewer', date: '2026-10-28' },
   ];
   const folderFiles = [
-    'src/main.ts', 'docs/readme.md', 'examples/page.html',
+    'src/main.ts', 'src/service.ts', 'docs/readme.md', 'examples/page.html',
     'images/sample.png', 'images/sample.jpg', 'images/sample.webp', 'images/invalid.png',
     'config/data.json', 'config/bad.json', 'root.json', 'scratch/deep/file.txt',
   ];
@@ -36,6 +36,38 @@ export async function call(command, args = {}) {
   if (command === 'search_files') {
     const { fileMatcher } = await import('/src/files.ts');
     return { files: folderFiles.filter(fileMatcher(args.query)).map(path => ({ path, oldPath: null, status: '' })), truncated: false };
+  }
+  if (command === 'search_content') {
+    const query = String(args.query ?? '').trim().toLowerCase();
+    if (!query) return { results: [], totalMatches: 0, truncated: false };
+    const ctx = args.context;
+    const files = ctx.mode === 'folder'
+      ? folderFiles.filter(p => !p.startsWith('images/')).map(path => ({ path, oldPath: null, status: '' }))
+      : [
+        { path: 'src/main.ts', oldPath: null, status: 'M' },
+        { path: 'docs/readme.md', oldPath: null, status: 'A' },
+        { path: 'examples/page.html', oldPath: null, status: 'A' },
+        { path: 'gone.ts', oldPath: null, status: 'D' },
+        ...(ctx.mode === 'diff' ? [{ path: 'scratch.txt', oldPath: null, status: '?' }] : []),
+      ];
+    const results = [];
+    let totalMatches = 0;
+    for (const file of files) {
+      const content = await call('read_file', { root: args.root, path: file.path, oldPath: file.oldPath, context: ctx });
+      const text = file.status === 'D' ? content.old : content.new;
+      if (!text) continue;
+      const matches = [];
+      let moreMatches = 0;
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        if (!lines[i].toLowerCase().includes(query)) continue;
+        totalMatches++;
+        if (matches.length < 20) matches.push({ line: i + 1, text: lines[i].trim() });
+        else moreMatches++;
+      }
+      if (matches.length) results.push({ file, matches, moreMatches });
+    }
+    return { results, totalMatches, truncated: false };
   }
   if (command === 'review_snapshot') {
     if (args.revision === 'invalid') throw 'Unknown revision';
@@ -69,6 +101,10 @@ export async function call(command, args = {}) {
     }
     let old = '/* multiline\ncomment */\nconst value = 1;\nconsole.log(value);\n';
     let next = '/* multiline\ncomment */\nconst value = 2;\nconsole.log(value);\n';
+    if (args.path === 'src/service.ts') {
+      old = null;
+      next = 'export class ReviewService {\n  compute(input: number) {\n    const targetToken = input * 2;\n    return targetToken;\n  }\n}\n';
+    }
     if (args.path.endsWith('.md')) { old = null; next = '# Hello review\n\nA **rendered** paragraph.\n\n```ts\nconst value = 2;\n```\n'; }
     if (args.path.endsWith('.html')) { old = null; next = '<html><head><style>h1{color:purple}</style></head><body><h1>HTML preview</h1><script>parent.window.compromised=true</script><img src="https://evil.invalid/beacon" onerror="parent.window.compromised=true"><a href="https://evil.invalid/">Bad navigation</a></body></html>'; }
     if (args.path.endsWith('.json')) { old = null; next = args.path.endsWith('bad.json') ? '{invalid' : '{"big":9007199254740993,"nested":{"items":[1,2]},"text":"hello"}'; }
@@ -102,5 +138,6 @@ export async function call(command, args = {}) {
   throw new Error('Unexpected command: ' + command);
 }
 export async function pickFolder() { return root; }
+export async function pickFile() { return null; }
 export async function ask() { return window.testConfirm !== false; }
 export async function handleClose(check) { window.testClose = check; }

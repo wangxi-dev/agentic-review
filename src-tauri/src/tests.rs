@@ -683,3 +683,72 @@ fn image_headers_and_size_limits_are_checked_before_returning_data() {
         }
     }
 }
+
+#[test]
+fn content_search_scopes_to_changed_files_in_diff_and_commit_and_all_files_in_folder() {
+    let f = Fixture::new();
+    f.write("unchanged.ts", "const needle = 'in unchanged file';\n");
+    f.write("modified.ts", "const needle = 'old value';\n");
+    f.write("deleted.ts", "const needle = 'removed soon';\n");
+    f.write(".gitignore", "ignored.ts\n");
+    f.commit("initial");
+
+    f.write("modified.ts", "const other = 1;\nconst NEEDLE = 'updated value';\n");
+    fs::remove_file(f.dir.path().join("deleted.ts")).unwrap();
+    f.write("untracked_dir/deep.ts", "export const needle = 'untracked';\n");
+    f.write("ignored.ts", "const needle = 'should be ignored';\n");
+    fs::write(f.dir.path().join("binary.bin"), b"\0needle\0").unwrap();
+
+    // 1. Diff mode: searches only changed files (modified, deleted old, untracked dir), not unchanged or ignored or binary.
+    let diff_ctx = f.repo.snapshot(Mode::Diff, None).unwrap().context;
+    let diff_res = f.repo.search_content("needle", &diff_ctx).unwrap();
+    let diff_paths: Vec<_> = diff_res.results.iter().map(|r| r.file.path.as_str()).collect();
+    assert!(diff_paths.contains(&"modified.ts"));
+    assert!(diff_paths.contains(&"deleted.ts"));
+    assert!(diff_paths.contains(&"untracked_dir/deep.ts"));
+    assert!(!diff_paths.contains(&"unchanged.ts"));
+    assert!(!diff_paths.contains(&"ignored.ts"));
+    assert!(!diff_paths.contains(&"binary.bin"));
+    let mod_entry = diff_res
+        .results
+        .iter()
+        .find(|r| r.file.path == "modified.ts")
+        .unwrap();
+    assert_eq!(mod_entry.matches[0].line, 2);
+    assert!(mod_entry.matches[0].text.contains("updated value"));
+
+    // 2. Folder mode: searches all non-ignored files on disk (including unchanged.ts, excluding deleted.ts and ignored.ts).
+    let folder_ctx = f.repo.snapshot(Mode::Folder, None).unwrap().context;
+    let folder_res = f.repo.search_content("needle", &folder_ctx).unwrap();
+    let folder_paths: Vec<_> = folder_res
+        .results
+        .iter()
+        .map(|r| r.file.path.as_str())
+        .collect();
+    assert!(folder_paths.contains(&"unchanged.ts"));
+    assert!(folder_paths.contains(&"modified.ts"));
+    assert!(folder_paths.contains(&"untracked_dir/deep.ts"));
+    assert!(!folder_paths.contains(&"deleted.ts"));
+    assert!(!folder_paths.contains(&"ignored.ts"));
+
+    // 3. Commit mode: searches only files changed in that commit using historical blob content.
+    f.write("modified.ts", "const needle = 'commit two';\n");
+    f.commit("second commit");
+    let commit_ctx = f.repo.snapshot(Mode::Commit, Some("HEAD".into())).unwrap().context;
+    let commit_res = f.repo.search_content("needle", &commit_ctx).unwrap();
+    let commit_paths: Vec<_> = commit_res
+        .results
+        .iter()
+        .map(|r| r.file.path.as_str())
+        .collect();
+    assert!(commit_paths.contains(&"modified.ts"));
+    assert!(commit_paths.contains(&"deleted.ts"));
+    assert!(commit_paths.contains(&"untracked_dir/deep.ts"));
+    assert!(!commit_paths.contains(&"unchanged.ts"));
+    let commit_mod = commit_res
+        .results
+        .iter()
+        .find(|r| r.file.path == "modified.ts")
+        .unwrap();
+    assert!(commit_mod.matches[0].text.contains("commit two"));
+}

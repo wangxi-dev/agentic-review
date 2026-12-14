@@ -87,6 +87,29 @@ pub struct FileSearch {
     pub truncated: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentMatch {
+    pub line: u32,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentSearchFile {
+    pub file: FileEntry,
+    pub matches: Vec<ContentMatch>,
+    pub more_matches: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentSearch {
+    pub results: Vec<ContentSearchFile>,
+    pub total_matches: u32,
+    pub truncated: bool,
+}
+
 #[derive(Serialize)]
 pub struct Snapshot {
     pub context: Context,
@@ -678,6 +701,171 @@ impl Repository {
         })
     }
 
+    pub fn search_content(&self, query: &str, context: &Context) -> Result<ContentSearch> {
+        const MAX_FILES: usize = 200;
+        const MAX_TOTAL_MATCHES: u32 = 500;
+        const MAX_MATCHES_PER_FILE: usize = 20;
+
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(ContentSearch {
+                results: vec![],
+                total_matches: 0,
+                truncated: false,
+            });
+        }
+        if query.len() > 512 {
+            return Err("Search is limited to 512 characters.".into());
+        }
+        if self.single_file.is_none() {
+            validate_context(context)?;
+        }
+        let matcher = regex::RegexBuilder::new(&regex::escape(query))
+            .case_insensitive(true)
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        let entries: Vec<FileEntry> = if let Some(file) = &self.single_file {
+            vec![FileEntry {
+                path: file.clone(),
+                old_path: None,
+                status: String::new(),
+                directory: false,
+                ignored: false,
+            }]
+        } else {
+            match context.mode {
+                Mode::Folder => {
+                    let mut paths = self.working_files()?;
+                    paths.sort();
+                    paths.dedup();
+                    paths
+                        .into_iter()
+                        .filter(|p| !reserved(p))
+                        .map(|path| FileEntry {
+                            path,
+                            old_path: None,
+                            status: String::new(),
+                            directory: false,
+                            ignored: false,
+                        })
+                        .collect()
+                }
+                Mode::Diff => {
+                    let snap = self.snapshot(Mode::Diff, None)?;
+                    let mut expanded = vec![];
+                    for entry in snap.files {
+                        if entry.directory {
+                            let raw = text(git(
+                                &self.root,
+                                &[
+                                    "ls-files",
+                                    "--others",
+                                    "--exclude-standard",
+                                    "-z",
+                                    "--",
+                                    &entry.path,
+                                ],
+                            )?)?;
+                            for path in raw.split('\0').filter(|p| !p.is_empty() && !reserved(p)) {
+                                expanded.push(FileEntry {
+                                    path: path.to_owned(),
+                                    old_path: None,
+                                    status: "?".into(),
+                                    directory: false,
+                                    ignored: false,
+                                });
+                            }
+                        } else {
+                            expanded.push(entry);
+                        }
+                    }
+                    expanded
+                }
+                Mode::Commit => {
+                    let snap = self.snapshot(Mode::Commit, context.revision.clone())?;
+                    snap.files
+                        .into_iter()
+                        .filter(|e| !e.directory)
+                        .collect()
+                }
+            }
+        };
+
+        let mut results = vec![];
+        let mut total_matches: u32 = 0;
+        let mut truncated = false;
+
+        for file in entries {
+            if image_mime(&file.path).is_some() {
+                continue;
+            }
+            let part = if self.single_file.is_some() || context.mode == Mode::Folder {
+                self.disk_content(&file.path)?
+            } else if context.mode == Mode::Commit {
+                if file.status == "D" {
+                    self.blob_content(
+                        context.base.as_deref(),
+                        file.old_path.as_deref().unwrap_or(&file.path),
+                    )?
+                } else {
+                    self.blob_content(context.revision.as_deref(), &file.path)?
+                }
+            } else if file.status == "D" {
+                self.blob_content(
+                    context.base.as_deref(),
+                    file.old_path.as_deref().unwrap_or(&file.path),
+                )?
+            } else {
+                self.disk_content(&file.path)?
+            };
+            let Some(text_content) = part.text else {
+                continue;
+            };
+
+            let mut file_matches = vec![];
+            let mut more_matches: u32 = 0;
+            for (index, raw_line) in text_content.lines().enumerate() {
+                let Some(found) = matcher.find(raw_line) else {
+                    continue;
+                };
+                total_matches += 1;
+                if file_matches.len() < MAX_MATCHES_PER_FILE {
+                    file_matches.push(ContentMatch {
+                        line: (index + 1) as u32,
+                        text: match_snippet(raw_line, found.start(), found.end()),
+                    });
+                } else {
+                    more_matches += 1;
+                }
+                if total_matches >= MAX_TOTAL_MATCHES {
+                    truncated = true;
+                    break;
+                }
+            }
+
+            if !file_matches.is_empty() {
+                results.push(ContentSearchFile {
+                    file,
+                    matches: file_matches,
+                    more_matches,
+                });
+                if truncated || results.len() >= MAX_FILES {
+                    if results.len() >= MAX_FILES {
+                        truncated = true;
+                    }
+                    break;
+                }
+            }
+        }
+
+        Ok(ContentSearch {
+            results,
+            total_matches,
+            truncated,
+        })
+    }
+
     fn working_files(&self) -> Result<Vec<String>> {
         let raw = text(git(
             &self.root,
@@ -1003,6 +1191,50 @@ fn validate_document(doc: &Document) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn floor_char_boundary(s: &str, mut index: usize) -> usize {
+    if index >= s.len() {
+        return s.len();
+    }
+    while index > 0 && !s.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
+fn ceil_char_boundary(s: &str, mut index: usize) -> usize {
+    if index >= s.len() {
+        return s.len();
+    }
+    while index < s.len() && !s.is_char_boundary(index) {
+        index += 1;
+    }
+    index
+}
+
+fn match_snippet(line: &str, match_start: usize, match_end: usize) -> String {
+    let trimmed = line.trim();
+    const MAX_LEN: usize = 160;
+    if trimmed.len() <= MAX_LEN {
+        return trimmed.to_owned();
+    }
+    let lead = line.len() - line.trim_start().len();
+    let rel_start = match_start.saturating_sub(lead).min(trimmed.len());
+    let rel_end = match_end.saturating_sub(lead).min(trimmed.len());
+    let context_before = 48;
+    let start = floor_char_boundary(trimmed, rel_start.saturating_sub(context_before));
+    let target_end = (start + MAX_LEN).max(rel_end).min(trimmed.len());
+    let end = ceil_char_boundary(trimmed, target_end);
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    out.push_str(&trimmed[start..end]);
+    if end < trimmed.len() {
+        out.push('…');
+    }
+    out
 }
 
 fn md_escape(value: &str) -> String {

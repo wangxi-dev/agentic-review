@@ -3,8 +3,85 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { normalizeDiffText, reviewPatch } from './diff';
 import { prettyJson } from './files';
+import { computeFoldRanges, type FoldRange } from './folding';
 import { disposePierre, pierreEligible, renderPierre, type DiffStyle } from './pierre';
 import type { Anchor, FileContent, ReviewComment, View } from './types';
+
+interface FoldState {
+  ranges: FoldRange[];
+  rangeByStart: Map<number, FoldRange>;
+  collapsed: Set<number>;
+  lineNodes: HTMLElement[];
+  commentNodes: Map<number, HTMLElement>;
+  toggles: Map<number, HTMLButtonElement>;
+  placeholders: Map<number, HTMLButtonElement>;
+}
+
+const foldStates = new WeakMap<HTMLElement, FoldState>();
+
+function applyFolding(state: FoldState): void {
+  const hidden = new Uint8Array(state.lineNodes.length);
+  for (const start of state.collapsed) {
+    const range = state.rangeByStart.get(start);
+    if (!range) continue;
+    for (let i = range.start + 1; i <= range.end && i < hidden.length; i++) {
+      hidden[i] = 1;
+    }
+  }
+  for (let i = 0; i < state.lineNodes.length; i++) {
+    const isHidden = hidden[i] === 1;
+    state.lineNodes[i].hidden = isHidden;
+    const commentBox = state.commentNodes.get(i);
+    if (commentBox) commentBox.hidden = isHidden;
+  }
+  for (const [start, toggle] of state.toggles) {
+    const isCollapsed = state.collapsed.has(start);
+    toggle.setAttribute('aria-expanded', String(!isCollapsed));
+    toggle.classList.toggle('collapsed', isCollapsed);
+    const placeholder = state.placeholders.get(start);
+    if (placeholder) placeholder.hidden = !isCollapsed;
+  }
+}
+
+export function hasFoldRanges(host: HTMLElement): boolean {
+  return (foldStates.get(host)?.ranges.length ?? 0) > 0;
+}
+
+export function foldAll(host: HTMLElement): void {
+  const state = foldStates.get(host);
+  if (!state) return;
+  for (const range of state.ranges) state.collapsed.add(range.start);
+  applyFolding(state);
+}
+
+export function unfoldAll(host: HTMLElement): void {
+  const state = foldStates.get(host);
+  if (!state) return;
+  state.collapsed.clear();
+  applyFolding(state);
+}
+
+export function unfoldLine(host: HTMLElement, lineNumber: number): void {
+  const state = foldStates.get(host);
+  if (!state || !state.collapsed.size) return;
+  const idx = lineNumber - 1;
+  let changed = false;
+  for (const start of [...state.collapsed]) {
+    const range = state.rangeByStart.get(start);
+    if (range && idx > range.start && idx <= range.end) {
+      state.collapsed.delete(start);
+      changed = true;
+    }
+  }
+  if (changed) applyFolding(state);
+}
+
+export function unfoldNode(host: HTMLElement, node: HTMLElement): void {
+  const line = node.closest<HTMLElement>('.code-line[data-line-index]');
+  if (!line) return;
+  const idx = Number(line.dataset.lineIndex);
+  if (!Number.isNaN(idx)) unfoldLine(host, idx + 1);
+}
 
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -72,19 +149,68 @@ function inlineComments(comments: ReviewComment[]): HTMLElement {
   return box;
 }
 
-function renderLines(host: HTMLElement, rows: { old: number | null; new: number | null; html: string; type: string }[], options: RenderOptions): void {
+function renderLines(
+  host: HTMLElement,
+  rows: { old: number | null; new: number | null; html: string; type: string }[],
+  options: RenderOptions,
+  foldRanges: FoldRange[] = [],
+  anchorable = true,
+): void {
   const byLine = new Map<string, ReviewComment[]>();
   for (const c of options.comments) {
     const key = `${c.side}:${c.line}`;
     byLine.set(key, [...(byLine.get(key) ?? []), c]);
   }
-  const table = element('div', `code-table ${options.view}`);
-  for (const row of rows.slice(0, 20000)) {
-    const line = element('div', `code-line ${row.type}`);
+  const sliced = rows.slice(0, 20000);
+  const enableFolding = foldRanges.length > 0;
+  const rangeByStart = new Map<number, FoldRange>();
+  for (const range of foldRanges) {
+    if (range.end < sliced.length) rangeByStart.set(range.start, range);
+  }
+  const foldState: FoldState | null = enableFolding && rangeByStart.size > 0
+    ? {
+      ranges: [...rangeByStart.values()],
+      rangeByStart,
+      collapsed: new Set<number>(),
+      lineNodes: [],
+      commentNodes: new Map(),
+      toggles: new Map(),
+      placeholders: new Map(),
+    }
+    : null;
+
+  const table = element('div', `code-table ${options.view === 'pretty' ? 'source' : options.view}${foldState ? ' foldable' : ''}`);
+  for (let i = 0; i < sliced.length; i++) {
+    const row = sliced[i];
+    const line = element('div', `code-line${row.type ? ` ${row.type}` : ''}`);
+    line.dataset.lineIndex = String(i);
     if (row.old !== null) line.dataset.old = String(row.old);
     if (row.new !== null) line.dataset.new = String(row.new);
     if (options.view === 'diff') line.append(lineButton(row.old, 'old', options.onAnchor));
-    line.append(lineButton(options.view === 'diff' || row.new !== null ? row.new : row.old, row.new !== null ? 'new' : 'old', options.onAnchor));
+    if (anchorable) {
+      line.append(lineButton(options.view === 'diff' || row.new !== null ? row.new : row.old, row.new !== null ? 'new' : 'old', options.onAnchor));
+    } else {
+      line.append(element('span', 'line-number', String(i + 1)));
+    }
+    if (foldState) {
+      const gutter = element('span', 'fold-gutter');
+      const range = rangeByStart.get(i);
+      if (range) {
+        const toggle = element('button', 'fold-toggle', '▾');
+        toggle.type = 'button';
+        toggle.setAttribute('aria-expanded', 'true');
+        toggle.setAttribute('aria-label', `Toggle fold for lines ${range.start + 1}–${range.end + 1}`);
+        toggle.title = `Collapse lines ${range.start + 1}–${range.end + 1}`;
+        toggle.addEventListener('click', () => {
+          if (foldState.collapsed.has(range.start)) foldState.collapsed.delete(range.start);
+          else foldState.collapsed.add(range.start);
+          applyFolding(foldState);
+        });
+        gutter.append(toggle);
+        foldState.toggles.set(range.start, toggle);
+      }
+      line.append(gutter);
+    }
     if (options.view === 'diff') {
       const marker = element('span', 'diff-marker', row.type === 'added' ? '+' : row.type === 'removed' ? '-' : ' ');
       marker.setAttribute('aria-label', row.type === 'added' ? 'Added line' : row.type === 'removed' ? 'Deleted line' : '');
@@ -93,10 +219,34 @@ function renderLines(host: HTMLElement, rows: { old: number | null; new: number 
     const code = element('code');
     code.innerHTML = row.html || ' ';
     line.append(code);
+    if (foldState) {
+      const range = rangeByStart.get(i);
+      if (range) {
+        const hiddenCount = range.end - range.start;
+        const placeholder = element('button', 'fold-placeholder', `⋯ ${hiddenCount} ${hiddenCount === 1 ? 'line' : 'lines'}`);
+        placeholder.type = 'button';
+        placeholder.hidden = true;
+        placeholder.title = `Expand lines ${range.start + 1}–${range.end + 1}`;
+        placeholder.addEventListener('click', () => {
+          foldState.collapsed.delete(range.start);
+          applyFolding(foldState);
+        });
+        line.append(placeholder);
+        foldState.placeholders.set(range.start, placeholder);
+      }
+      foldState.lineNodes.push(line);
+    }
     table.append(line);
-    const comments = [...(byLine.get(`old:${row.old}`) ?? []), ...(byLine.get(`new:${row.new}`) ?? [])].filter(c => c.line !== null);
-    if (comments.length) table.append(inlineComments(comments));
+    if (anchorable) {
+      const comments = [...(byLine.get(`old:${row.old}`) ?? []), ...(byLine.get(`new:${row.new}`) ?? [])].filter(c => c.line !== null);
+      if (comments.length) {
+        const box = inlineComments(comments);
+        table.append(box);
+        if (foldState) foldState.commentNodes.set(i, box);
+      }
+    }
   }
+  if (foldState) foldStates.set(host, foldState);
   host.append(table);
   if (rows.length > 20000) host.append(element('div', 'notice', 'Preview truncated at 20,000 rows. The file itself has not been changed.'));
 }
@@ -271,6 +421,7 @@ function renderFallbackDiff(
 
 export function renderContent(host: HTMLElement, options: RenderOptions): void {
   disposePierre(host);
+  foldStates.delete(host);
   host.replaceChildren();
   const { content, view, path } = options;
   const fileComments = options.comments.filter(c => c.line === null);
@@ -288,25 +439,30 @@ export function renderContent(host: HTMLElement, options: RenderOptions): void {
       try {
         const formatted = prettyJson(source);
         host.append(element('div', 'notice', 'Formatted JSON · display only; file unchanged. Use Source for original line comments.'));
-        const table = element('div', 'code-table source');
+        const rawLines = formatted.split('\n');
         const lines = highlightedLines(formatted, path);
-        for (const [index, html] of lines.slice(0, 20000).entries()) {
-          const row = element('div', 'code-line');
-          const code = element('code');
-          code.innerHTML = html || ' ';
-          row.append(element('span', 'line-number', String(index + 1)), code);
-          table.append(row);
-        }
-        host.append(table);
-        if (lines.length > 20000) host.append(element('div', 'notice', 'Preview truncated at 20,000 rows.'));
+        renderLines(
+          host,
+          lines.map(html => ({ old: null, new: null, html, type: '' })),
+          options,
+          computeFoldRanges(rawLines, path),
+          false,
+        );
         return;
       } catch (error) {
         host.append(element('div', 'notice', `Cannot prettify JSON: ${String(error)}. Showing original source.`));
       }
     }
     if (source.length > 250000) host.append(element('div', 'notice', 'Large file · syntax highlighting disabled for responsiveness.'));
+    const rawLines = source.split(/\r?\n/);
     const lines = highlightedLines(source, path);
-    renderLines(host, lines.map((html, i) => ({ old: side === 'old' ? i + 1 : null, new: side === 'new' ? i + 1 : null, html, type: '' })), options);
+    renderLines(
+      host,
+      lines.map((html, i) => ({ old: side === 'old' ? i + 1 : null, new: side === 'new' ? i + 1 : null, html, type: '' })),
+      options,
+      computeFoldRanges(rawLines, path),
+      true,
+    );
     return;
   }
   if (content.oldNotice || content.newNotice) {
