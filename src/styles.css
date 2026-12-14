@@ -382,11 +382,6 @@ mark.find-match-current { background: var(--find-current-bg); color: var(--find-
 .html-preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
 .html-preview-toolbar span { flex: 1; min-width: 180px; color: var(--muted); font-size: .933rem; }
 .html-preview-toolbar button { white-space: normal; }
-#export-result { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--panel); }
-#export-result[hidden] { display: none; }
-#export-result label { font-weight: 600; }
-#export-result input { min-width: 0; width: 100%; font-family: Consolas, monospace; }
-#json-path { grid-column: 2 / -1; }
 #anchor-label { overflow-wrap: anywhere; max-height: 110px; overflow: auto; }
 .markdown { max-width: 960px; margin: 0 auto; padding: 28px 38px 80px; line-height: 1.85; color: var(--ink); font-size: 1.133rem; overflow-wrap: anywhere; }
 .markdown h1, .markdown h2, .markdown h3 { line-height: 1.4; color: var(--strong); font-weight: 750; }
@@ -450,7 +445,6 @@ mark.find-match-current { background: var(--find-current-bg); color: var(--find-
 .image-comment { margin: 12px; font-size: .933rem; white-space: normal; }
 
 footer { min-height: 38px; padding: 9px 18px; display: flex; align-items: center; justify-content: space-between; gap: 24px; background: var(--surface); border-top: 1px solid var(--border); font-size: .867rem; color: var(--muted); }
-#export-location { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 #save-status { flex-shrink: 0; font-weight: 600; }
 .busy { cursor: progress; }
 

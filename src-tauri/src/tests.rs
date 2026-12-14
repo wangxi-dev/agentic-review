@@ -116,8 +116,7 @@ fn launch_target_opens_single_file_mode_and_directories_open_repo() {
     let outside = tempfile::tempdir().unwrap();
     let standalone = outside.path().join("notes.md");
     fs::write(&standalone, "# Hello\n").unwrap();
-    let (standalone_repo, opened) =
-        Repository::open_target(standalone.to_str().unwrap()).unwrap();
+    let (standalone_repo, opened) = Repository::open_target(standalone.to_str().unwrap()).unwrap();
     assert!(opened.single_file);
     assert_eq!(opened.initial_file.as_deref(), Some("notes.md"));
     let text = standalone_repo
@@ -431,46 +430,21 @@ fn binary_large_and_non_utf8_files_have_explicit_notices() {
 }
 
 #[test]
-fn comments_save_to_temp_files_leave_repo_clean_and_clear_on_drop() {
+fn comments_render_in_memory_and_leave_repo_clean() {
     let f = Fixture::new();
     let mut doc = f.document();
-    let temp_dir = f.repo.temp_dir_path().to_path_buf();
-    let paths = f.repo.save(&doc).unwrap();
-    assert_eq!(
-        paths[0],
-        Path::new(&f.repo.temp_dir_string())
-            .join(JSON_FILE)
-            .display()
-            .to_string()
-    );
-    assert_eq!(
-        paths[1],
-        Path::new(&f.repo.temp_dir_string())
-            .join(MARKDOWN_FILE)
-            .display()
-            .to_string()
-    );
+    f.repo.markdown(&doc).unwrap();
     assert!(!f.dir.path().join(JSON_FILE).exists());
     assert!(!f.dir.path().join(MARKDOWN_FILE).exists());
     doc.comments[0].text = "Revised\n```\n<literal>\n```".into();
     doc.comments[0].status = "resolved".into();
-    f.repo.save(&doc).unwrap();
-    let saved_json: Document =
-        serde_json::from_slice(&fs::read(temp_dir.join(JSON_FILE)).unwrap()).unwrap();
-    assert_eq!(saved_json.comments[0].text, doc.comments[0].text);
-    assert_eq!(saved_json.comments[0].side, "old");
-    let md = fs::read_to_string(temp_dir.join(MARKDOWN_FILE)).unwrap();
+    let md = f.repo.markdown(&doc).unwrap();
     assert!(md.contains("````text\nRevised"));
     assert!(md.contains("L2–L4"));
     assert!(md.contains("Status: resolved"));
     assert!(f.repo.snapshot(Mode::Diff, None).unwrap().files.is_empty());
     doc.comments.clear();
-    f.repo.save(&doc).unwrap();
-    let cleared: Document =
-        serde_json::from_slice(&fs::read(temp_dir.join(JSON_FILE)).unwrap()).unwrap();
-    assert!(cleared.comments.is_empty());
-    drop(f);
-    assert!(!temp_dir.exists());
+    assert!(f.repo.markdown(&doc).unwrap().contains("0 comment(s)"));
 }
 
 #[test]
@@ -484,11 +458,7 @@ fn html_selection_round_trips_and_markdown_rendering_does_not_write_files() {
     let markdown = render_markdown(&doc);
     assert!(markdown.contains("HTML selection (old)"));
     assert!(markdown.contains("Selected HTML text:\n\n````text\nHeading <literal>"));
-    assert!(!f.repo.temp_dir_path().join(JSON_FILE).exists());
-    assert!(!f.repo.temp_dir_path().join(MARKDOWN_FILE).exists());
-    f.repo.save(&doc).unwrap();
-    let saved_json: Document =
-        serde_json::from_slice(&fs::read(f.repo.temp_dir_path().join(JSON_FILE)).unwrap()).unwrap();
+    let saved_json: Document = serde_json::from_value(serde_json::to_value(&doc).unwrap()).unwrap();
     assert_eq!(saved_json.comments[0].quote, doc.comments[0].quote);
     assert!(!f.dir.path().join(JSON_FILE).exists());
     assert!(!f.dir.path().join(MARKDOWN_FILE).exists());
@@ -498,9 +468,9 @@ fn html_selection_round_trips_and_markdown_rendering_does_not_write_files() {
     let legacy: Document = serde_json::from_value(json).unwrap();
     assert!(legacy.comments[0].quote.is_none());
     doc.comments[0].quote = Some("x".repeat(100001));
-    assert!(f.repo.save(&doc).is_err());
+    assert!(f.repo.markdown(&doc).is_err());
     doc.comments[0].quote = Some("  ".into());
-    assert!(f.repo.save(&doc).is_err());
+    assert!(f.repo.markdown(&doc).is_err());
 }
 
 #[test]
@@ -515,13 +485,13 @@ fn opening_repo_ignores_local_comment_files_and_validates_on_save() {
     );
     let mut doc = f.document();
     doc.root = "some other folder".into();
-    assert!(f.repo.save(&doc).is_err());
+    assert!(f.repo.markdown(&doc).is_err());
     doc.root = f.repo.root_string();
     doc.comments[0].line = Some(0);
-    assert!(f.repo.save(&doc).is_err());
+    assert!(f.repo.markdown(&doc).is_err());
     doc.comments[0].line = Some(5);
     doc.comments[0].end_line = Some(2);
-    assert!(f.repo.save(&doc).is_err());
+    assert!(f.repo.markdown(&doc).is_err());
 }
 
 #[test]
@@ -544,7 +514,7 @@ fn symlinks_cannot_read_outside_repository_and_save_does_not_touch_repo_root() {
     assert!(file.new.is_none());
     assert!(file.new_notice.unwrap().contains("Symbolic"));
     fs::rename(f.dir.path().join("link"), f.dir.path().join(JSON_FILE)).unwrap();
-    f.repo.save(&f.document()).unwrap();
+    f.repo.markdown(&f.document()).unwrap();
     assert_eq!(fs::read_to_string(target).unwrap(), "private");
 }
 
@@ -693,16 +663,26 @@ fn content_search_scopes_to_changed_files_in_diff_and_commit_and_all_files_in_fo
     f.write(".gitignore", "ignored.ts\n");
     f.commit("initial");
 
-    f.write("modified.ts", "const other = 1;\nconst NEEDLE = 'updated value';\n");
+    f.write(
+        "modified.ts",
+        "const other = 1;\nconst NEEDLE = 'updated value';\n",
+    );
     fs::remove_file(f.dir.path().join("deleted.ts")).unwrap();
-    f.write("untracked_dir/deep.ts", "export const needle = 'untracked';\n");
+    f.write(
+        "untracked_dir/deep.ts",
+        "export const needle = 'untracked';\n",
+    );
     f.write("ignored.ts", "const needle = 'should be ignored';\n");
     fs::write(f.dir.path().join("binary.bin"), b"\0needle\0").unwrap();
 
     // 1. Diff mode: searches only changed files (modified, deleted old, untracked dir), not unchanged or ignored or binary.
     let diff_ctx = f.repo.snapshot(Mode::Diff, None).unwrap().context;
     let diff_res = f.repo.search_content("needle", &diff_ctx).unwrap();
-    let diff_paths: Vec<_> = diff_res.results.iter().map(|r| r.file.path.as_str()).collect();
+    let diff_paths: Vec<_> = diff_res
+        .results
+        .iter()
+        .map(|r| r.file.path.as_str())
+        .collect();
     assert!(diff_paths.contains(&"modified.ts"));
     assert!(diff_paths.contains(&"deleted.ts"));
     assert!(diff_paths.contains(&"untracked_dir/deep.ts"));
@@ -734,7 +714,11 @@ fn content_search_scopes_to_changed_files_in_diff_and_commit_and_all_files_in_fo
     // 3. Commit mode: searches only files changed in that commit using historical blob content.
     f.write("modified.ts", "const needle = 'commit two';\n");
     f.commit("second commit");
-    let commit_ctx = f.repo.snapshot(Mode::Commit, Some("HEAD".into())).unwrap().context;
+    let commit_ctx = f
+        .repo
+        .snapshot(Mode::Commit, Some("HEAD".into()))
+        .unwrap()
+        .context;
     let commit_res = f.repo.search_content("needle", &commit_ctx).unwrap();
     let commit_paths: Vec<_> = commit_res
         .results

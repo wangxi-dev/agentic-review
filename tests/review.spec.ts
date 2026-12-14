@@ -137,14 +137,14 @@ test('JSON prettify preserves numeric text, leaves files unchanged and keeps lin
   await expect(page.locator('#content')).toContainText('{invalid');
 });
 
-test('old/new line comments, ranges, autosave, edit, resolve, delete, and fresh session on reopen', async ({ page }) => {
+test('old/new line comments, ranges, in-memory edits, resolve, delete, and fresh session on reopen', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'old line 3', exact: true }).click();
   await page.getByLabel('Comment text').fill('Please keep this behavior.');
   await page.getByRole('button', { name: 'Add comment', exact: true }).click();
   await expect(page.locator('#save-status')).toContainText('Saved 1');
   await expect(page.locator('.inline-comment')).toContainText('Please keep this behavior.');
-  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  await page.getByRole('button', { name: 'Raw', exact: true }).click();
   await page.getByRole('button', { name: 'new line 3', exact: true }).click();
   await page.getByRole('button', { name: 'new line 4', exact: true }).click({ modifiers: ['Shift'] });
   await expect(page.locator('#anchor-label')).toHaveText('New line 3–4');
@@ -187,16 +187,20 @@ test('Markdown blocks are rendered and anchored to source lines; HTML is isolate
   expect(external).toEqual([]);
 });
 
-test('exports show full selectable temporary paths and copy the Markdown path', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('feedback is opt-in and sends the whole review in one request', async ({ page }) => {
   await open(page);
-  await expect(page.getByRole('region', { name: 'Exported comment files' })).toBeHidden();
-  await page.getByRole('button', { name: 'Export comments', exact: true }).click();
-  await expect(page.getByLabel('Exported Markdown path')).toHaveValue('C:\\temp\\agentic-review-session-test\\agentic-review.comments.md');
-  await expect(page.getByLabel('Exported JSON path')).toHaveValue('C:\\temp\\agentic-review-session-test\\agentic-review.comments.json');
-  await page.getByRole('button', { name: 'Copy path', exact: true }).click();
-  await expect(page.locator('#save-status')).toHaveText('Markdown file path copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('C:\\temp\\agentic-review-session-test\\agentic-review.comments.md');
+  await expect(page.locator('#feedback')).toBeHidden();
+  await page.goto('/?startup=1&agent');
+  await expect(page.locator('#feedback')).toBeDisabled();
+  for (const text of ['First', 'Second']) {
+    await page.getByLabel('Comment text').fill(text);
+    await page.locator('#add-comment').click();
+  }
+  await page.locator('#feedback').click();
+  await expect(page.locator('#save-status')).toContainText('Sent all 2');
+  const calls = await page.evaluate(() => (window as any).testCalls.filter((c: any) => ['send_feedback', 'save_comments'].includes(c.command)));
+  expect(calls).toHaveLength(1);
+  expect(calls[0].args.document.comments.map((c: any) => c.text)).toEqual(['First', 'Second']);
 });
 
 test('copy all comments includes other files, contexts and resolved comments without saving', async ({ page, context }) => {
@@ -268,16 +272,17 @@ test('HTML selections are saved, edited, reopened and copied with their quoted t
   await expect(page.locator('#anchor-label')).toHaveText('File-level comment');
 });
 
-test('save failures retain comments and can be retried; drafts block navigation', async ({ page }) => {
-  await open(page);
-  await page.evaluate(() => { (window as any).failSave = true; });
+test('feedback failures retain comments and can be retried; drafts block navigation', async ({ page }) => {
+  await page.goto('/?startup=1&agent');
+  await page.evaluate(() => { (window as any).failFeedback = true; });
   await page.getByLabel('Comment text').fill('Never lose this comment.');
   await page.getByRole('button', { name: 'Add comment', exact: true }).click();
-  await expect(page.locator('#save-status')).toContainText('Not saved');
+  await page.locator('#feedback').click();
+  await expect(page.locator('#error')).toContainText('Agent disconnected');
   await expect(page.locator('.comment-card')).toContainText('Never lose this comment.');
-  await page.evaluate(() => { (window as any).failSave = false; });
-  await page.getByRole('button', { name: 'Export comments', exact: true }).click();
-  await expect(page.locator('#save-status')).toContainText('Saved 1');
+  await page.evaluate(() => { (window as any).failFeedback = false; });
+  await page.locator('#feedback').click();
+  await expect(page.locator('#save-status')).toContainText('Sent all 1');
   await page.getByLabel('Comment text').fill('Unfinished draft');
   await page.evaluate(() => { (window as any).testConfirm = false; });
   await page.locator('[data-path="docs/readme.md"]').click();
@@ -286,10 +291,10 @@ test('save failures retain comments and can be retried; drafts block navigation'
   expect(await page.evaluate(() => (window as any).testClose())).toBe(false);
 });
 
-test('comments across modes stay exported and deleted-file source uses old anchors', async ({ page }) => {
+test('comments across modes stay in memory and deleted-file source uses old anchors', async ({ page }) => {
   await open(page);
   await page.locator('[data-path="gone.ts"]').click();
-  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  await page.getByRole('button', { name: 'Raw', exact: true }).click();
   await expect(page.locator('#content')).toContainText('Deleted file');
   await page.getByRole('button', { name: 'old line 1', exact: true }).click();
   await page.getByLabel('Comment text').fill('Why delete this?');
@@ -367,7 +372,7 @@ test('both themes have readable text contrast and fit the minimum window at ever
   for (const size of ['standard', 'large', 'extra-large']) {
     await page.getByLabel('Text size', { exact: true }).selectOption(size);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await expect(page.locator('#export')).toBeInViewport();
+    await expect(page.locator('#copy-comments')).toBeInViewport();
     await expect(page.locator('#add-comment')).toBeInViewport();
     await expect(page.getByLabel('Theme', { exact: true })).toBeInViewport();
   }

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod feedback;
 mod repository;
 #[cfg(test)]
 mod tests;
@@ -9,7 +10,7 @@ use repository::{
     Repository, Result, Snapshot,
 };
 use std::sync::Mutex;
-use tauri::{Manager, RunEvent, State};
+use tauri::State;
 
 #[derive(Default)]
 struct AppState(Mutex<Option<Repository>>);
@@ -117,19 +118,34 @@ async fn read_file(
 }
 
 #[tauri::command]
-async fn save_comments(state: State<'_, AppState>, document: Document) -> Result<Vec<String>> {
-    with_repo(&state, &document.root, |repo| repo.save(&document))
+fn feedback_enabled() -> bool {
+    feedback::enabled()
+}
+
+#[tauri::command]
+async fn send_feedback(
+    state: State<'_, AppState>,
+    agent: State<'_, std::sync::Arc<feedback::Feedback>>,
+    document: Document,
+) -> Result<()> {
+    if document.comments.is_empty() {
+        return Err("Add a comment first.".into());
+    }
+    let markdown = comments_markdown(state, document)?;
+    let agent = agent.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || agent.send(markdown))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 fn comments_markdown(state: State<'_, AppState>, document: Document) -> Result<String> {
-    with_repo(&state, &document.root, |_| {
-        Ok(repository::render_markdown(&document))
-    })
+    with_repo(&state, &document.root, |repo| repo.markdown(&document))
 }
 
 fn main() {
-    let app = tauri::Builder::default()
+    tauri::Builder::default()
+        .manage(std::sync::Arc::new(feedback::Feedback::connect()))
         .manage(AppState::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -141,17 +157,10 @@ fn main() {
             search_files,
             search_content,
             read_file,
-            save_comments,
+            feedback_enabled,
+            send_feedback,
             comments_markdown
         ])
-        .build(tauri::generate_context!())
-        .expect("failed to build agentic-review");
-    app.run(|app_handle, event| {
-        if let RunEvent::Exit = event {
-            if let Ok(mut guard) = app_handle.state::<AppState>().0.lock() {
-                // Dropping the Repository removes its temporary comments directory on shutdown.
-                *guard = None;
-            }
-        }
-    });
+        .run(tauri::generate_context!())
+        .expect("failed to run agentic-review");
 }

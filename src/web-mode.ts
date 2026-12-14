@@ -1,4 +1,4 @@
-import { downloadComments, getCustomMarkdown, setCustomMarkdown } from './web-bridge';
+import { getCustomMarkdown, setCustomMarkdown } from './web-bridge';
 
 function createEl<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -32,18 +32,8 @@ export function mountWebMode(reloadCurrentDiff: () => Promise<void>): void {
     toggleBtn.id = 'toggle-markdown-editor';
     toggleBtn.setAttribute('aria-expanded', 'false');
 
-    const downloadMd = createEl('button', '', 'Download Markdown');
-    downloadMd.type = 'button';
-    downloadMd.id = 'download-comments-md';
-    downloadMd.addEventListener('click', () => downloadComments('md'));
-
-    const downloadJson = createEl('button', '', 'Download JSON');
-    downloadJson.type = 'button';
-    downloadJson.id = 'download-comments-json';
-    downloadJson.addEventListener('click', () => downloadComments('json'));
-
     const actions = createEl('div', 'web-banner-actions');
-    actions.append(toggleBtn, downloadMd, downloadJson);
+    actions.append(toggleBtn);
     summary.append(text, actions);
 
     const editor = createEl('div', 'web-markdown-editor');
@@ -97,8 +87,4 @@ export function mountWebMode(reloadCurrentDiff: () => Promise<void>): void {
     });
   }
 
-  const exportBtn = document.getElementById('export');
-  if (exportBtn) {
-    exportBtn.textContent = 'Download comments';
-  }
 }
