@@ -1,6 +1,5 @@
 // Replaces only the native IPC adapter in browser tests; the production app has no mock mode.
 const root = 'C:\\review-fixture';
-const tempDir = 'C:\\temp\\agentic-review-session-test';
 const hash = 'a'.repeat(40);
 const previous = 'b'.repeat(40);
 const initial = 'c'.repeat(40);
@@ -15,7 +14,7 @@ export async function call(command, args = {}) {
   if (command === 'open_repository') {
     saved = blank();
     window.testSaved = saved;
-    return { root, tempDir, initialFile: new URLSearchParams(location.search).get('file'), document: structuredClone(saved) };
+    return { root, initialFile: new URLSearchParams(location.search).get('file'), document: saved };
   }
   if (command === 'list_commits') return [
     { hash, subject: 'Fixture commit', author: 'Reviewer', date: '2026-10-30' },
@@ -129,11 +128,10 @@ export async function call(command, args = {}) {
     return '# Review comments\n\nRepository: ' + args.document.root + '\n\n' + args.document.comments.map(c =>
       `## ${c.path} (${c.side})\nStatus: ${c.status}\nReview: ${c.context.mode}\n${c.quote ? 'Selected HTML text:\n' + c.quote + '\n' : ''}${c.text}\n`).join('\n');
   }
-  if (command === 'save_comments') {
-    if (window.failSave) throw 'Access denied: temporary directory is read-only';
-    saved = structuredClone(args.document);
-    window.testSaved = saved;
-    return [tempDir + '\\agentic-review.comments.json', tempDir + '\\agentic-review.comments.md'];
+  if (command === 'feedback_enabled') return new URLSearchParams(location.search).has('agent');
+  if (command === 'send_feedback') {
+    if (window.failFeedback) throw 'Agent disconnected';
+    return;
   }
   throw new Error('Unexpected command: ' + command);
 }

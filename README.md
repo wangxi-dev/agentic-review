@@ -1,8 +1,8 @@
 # agentic-review
 
-A standalone **Tauri desktop app** for reading local repositories and leaving review comments. No Python bridge, browser setup, accounts, AI integrations, or agent skills.
+A standalone **Tauri desktop app** for reading local repositories and leaving review comments. It runs standalone or connects to the Pi session that launches it.
 
-- **Use the app:** [Launch](#launch), [appearance](#appearance-and-readability), [review modes](#three-review-modes), and [comments/export](#comments-and-export).
+- **Use the app:** [Launch](#launch), [appearance](#appearance-and-readability), [review modes](#three-review-modes), and [comments and feedback](#comments-and-feedback).
 - **Get an EXE:** [Download a GitHub build](#download-a-github-build) or [build on Windows](#build-on-windows).
 - **Maintain the build:** [Build and CI guide](docs/build-and-ci.md), including workflow activation and troubleshooting.
 
@@ -89,37 +89,26 @@ Open a `.png`, `.jpg`, `.jpeg`, or `.webp` file directly from the file list in a
 
 Image files are limited to **20 MiB per version**. File signatures are checked before displaying; corrupt or unsupported data shows an explanatory notice. For sample assets, see `tests/fixtures/sample.{png,jpg,webp}`. Standalone image previews do not enable external or relative-image fetching inside Markdown/HTML documents.
 
-## Comments and export
+## Comments and feedback
 
-Every add, edit, resolve/reopen, or delete writes **both** files into a session-scoped temporary directory outside the repository:
+Comments live in memory. Closing the review or opening another target clears them. **Copy all comments** copies Markdown to the clipboard. The app writes no temporary or exported comment files.
 
-```text
-<temp-dir>/agentic-review-session-*/agentic-review.comments.json
-<temp-dir>/agentic-review-session-*/agentic-review.comments.md
-```
+For Pi, install `integrations/pi/launch-agentic-review.ts` in `~/.pi/agent/extensions/`, run `/reload`, then `/launch-agentic-review [path]`. The launcher uses `~/.pi/agent/bin/agentic-review-preview.exe` on Windows if present, otherwise `agentic-review` on PATH.
 
-No files are dropped into the repository root, and the temporary directory is removed when the app exits or when you open a different repository.
+**Feedback to agent** sends all added comments across files, modes and commits, including resolved comments, as one user message. Finish drafts first. Pi starts a reply or queues a follow-up if busy. Sent comments enter the Pi conversation and remain in the review; clicking again sends the entire review again. Reloading or switching Pi sessions disconnects existing windows.
 
-**Export comments** writes them on demand, including an empty review, and retries a failed save. After export, a panel shows the full temporary Markdown and JSON paths in selectable fields. Use **Copy path** to paste the Markdown file path into another tool while the app is running.
+Other agents can launch `agentic-review <path> --feedback-stdio` with private pipes. Read one UTF-8 JSON line from stdout per click (`{"type":"review.feedback.v1","markdown":"..."}`), then write `ok\n` to stdin on acceptance or `error\n` on rejection within ten seconds. No listener or shared file is needed.
 
-**Copy all comments** copies the Markdown review directly to the clipboard, including all files, review contexts, and resolved comments. It does not write or export a file. Added and edited comments still autosave to the session temporary directory; unfinished drafts are not included.
-
-No files are written just by browsing a repository. The footer shows save status; failed writes leave comments in memory and display an error. Finish a save before closing, or explicitly discard unsaved changes. Unsaved drafts require confirmation before navigating away.
-
-- Comments live for the current session only and are cleared on shutdown; use **Copy all comments** or copy the temporary files before closing if you need to keep them.
-- Both files contain **all comments** from the current session, across all files, modes, and commits, including resolved comments and comments on files that no longer exist.
 - Each comment records its path, previous path for renames, mode, base/revision hashes, old/new side, line/range or selected HTML text, status, and timestamps.
 - Working-tree comments record the baseline commit, but **do not snapshot working-tree file contents**. Line anchors are not automatically rebased after subsequent edits. Historical commit comments can reopen their recorded commit while it remains available in Git.
 - **This file** shows comments from every review of the current file, with their context labels. Inline comments only show for the active review context. **All comments** includes every file; clicking a comment opens its recorded context.
-- Each file is replaced atomically in the session temporary directory. If a write fails, use **Export comments** to retry both.
-- The JSON store is limited to **20 MiB** and **10,000 comments**, with **100,000 UTF-8 bytes per comment**. The editor also limits input length.
+- The review payload is limited to **20 MiB** and **10,000 comments**, with **100,000 UTF-8 bytes per comment**. The editor also limits input length.
 
 ### Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl/Cmd+O | Open a repository |
-| Ctrl/Cmd+S | Export comments |
 | Ctrl/Cmd+Enter in the comment box | Add/save comment |
 
 ## Download a GitHub build or release
@@ -202,7 +191,7 @@ src-tauri/target/release/bundle/nsis/agentic-review_<version>_x64-setup.exe
 For only the executable, without building an installer:
 
 ```powershell
-npm run tauri -- build --no-bundle
+npm run rebuild  # frontend + desktop EXE, refresh existing Pi preview, report elapsed time
 ```
 
 All renderers are bundled locally, not loaded from CDNs. The build configuration currently targets the Windows NSIS installer; other Tauri platforms require their native toolchains and a corresponding bundle target.
@@ -212,12 +201,13 @@ All renderers are bundled locally, not loaded from CDNs. The build configuration
 ```powershell
 npm test                 # comment context, anchor, and appearance unit tests
 npm run test:ci          # CI registry preparation / lockfile integrity tests
-npm run test:rust        # real temporary Git repositories + export/security tests
+npm run test:rust        # real temporary Git repositories + feedback/security tests
+node --test integrations/pi/feedback.test.mjs  # Pi adapter (Node 24+)
 npm run test:ui          # Edge browser UI tests with mocked native IPC
 npm run test:native      # built release EXE + real Tauri IPC + WebView2 (Windows)
 ```
 
-Run `npm run build` before `npm run test:rust` in a clean checkout so the frontend assets are present. `test:ui` requires Microsoft Edge and covers theme persistence, text sizing, text contrast, previews, image comparison, and comment workflows. `test:native` requires a release build first; it launches the executable against a temporary repository, checks all three modes and image formats, writes/reloads the actual exports, and verifies appearance settings survive restarting the app. Screenshots are saved as `test-results/native-review.png`, `native-dark.png`, and `native-images.png`. Its temporary debugging port is enabled only for that test process, not in the shipped app configuration.
+Run `npm run build` before `npm run test:rust` in a clean checkout so the frontend assets are present. `test:ui` requires Microsoft Edge and covers theme persistence, text sizing, text contrast, previews, image comparison, and comment workflows. `test:native` requires a release build first; it launches the executable against a temporary repository, checks all three modes and image formats, checks the feedback pipe, and verifies appearance settings survive restarting the app. Screenshots are saved as `test-results/native-review.png`, `native-dark.png`, and `native-images.png`. Its temporary debugging port is enabled only for that test process, not in the shipped app configuration.
 
 ## Source layout
 
@@ -226,9 +216,9 @@ Run `npm run build` before `npm run test:rust` in a clean checkout so the fronte
 docs/build-and-ci.md          CI activation, build maintenance, troubleshooting
 scripts/                     Public-registry CI preparation and artifact staging
 src/                         TypeScript review UI, renderers, native IPC adapter
-src-tauri/src/repository.rs   Read-only Git access, safe file reads, comment persistence
+src-tauri/src/repository.rs   Read-only Git access, safe file reads, comment rendering
 src-tauri/src/main.rs         Native commands, startup path, application setup
-src-tauri/src/tests.rs        Git and persistence tests
+src-tauri/src/tests.rs        Git and review tests
 src-tauri/tauri.conf.json     Desktop window, CSP, installer configuration
 tests/                       Browser integration tests and native smoke test
 examples/                    Small files for trying source and preview renderers

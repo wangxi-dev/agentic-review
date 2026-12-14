@@ -6,7 +6,6 @@ use std::{
     io::Write,
     path::{Component, Path, PathBuf},
     process::{Command, Output},
-    sync::Arc,
 };
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -66,7 +65,6 @@ pub struct Opened {
     pub initial_file: Option<String>,
     pub single_file: bool,
     pub root: String,
-    pub temp_dir: String,
     pub document: Document,
 }
 
@@ -155,7 +153,6 @@ impl ContentPart {
 pub struct Repository {
     pub root: PathBuf,
     pub single_file: Option<String>,
-    temp_dir: Arc<tempfile::TempDir>,
 }
 
 fn output(root: &Path, args: &[&str]) -> Result<Output> {
@@ -251,14 +248,9 @@ impl Repository {
         let root = text(git(&path, &["rev-parse", "--show-toplevel"])?)?;
         let root = fs::canonicalize(root.trim_end_matches(['\r', '\n']))
             .map_err(|e| format!("Cannot open Git root: {e}"))?;
-        let temp_dir = tempfile::Builder::new()
-            .prefix("agentic-review-session-")
-            .tempdir()
-            .map_err(|e| format!("Cannot create temporary comments directory: {e}"))?;
         Ok(Self {
             root,
             single_file: None,
-            temp_dir: Arc::new(temp_dir),
         })
     }
 
@@ -270,14 +262,9 @@ impl Repository {
             .ok_or("Invalid filename encoding")?
             .to_owned();
         relative(&name)?;
-        let temp_dir = tempfile::Builder::new()
-            .prefix("agentic-review-session-")
-            .tempdir()
-            .map_err(|e| format!("Cannot create temporary comments directory: {e}"))?;
         let repo = Self {
             root: folder.to_path_buf(),
             single_file: Some(name.clone()),
-            temp_dir: Arc::new(temp_dir),
         };
         repo.safe_disk_path(&name)?;
         let mut opened = repo.opened()?;
@@ -289,14 +276,6 @@ impl Repository {
     pub fn root_string(&self) -> String {
         // Avoid the Windows verbatim path prefix in the UI and exported documents.
         clean_display_path(&self.root)
-    }
-
-    pub fn temp_dir_path(&self) -> &Path {
-        self.temp_dir.path()
-    }
-
-    pub fn temp_dir_string(&self) -> String {
-        clean_display_path(self.temp_dir.path())
     }
 
     pub fn open_target(path: &str) -> Result<(Self, Opened)> {
@@ -320,7 +299,6 @@ impl Repository {
             initial_file: self.single_file.clone(),
             single_file: self.single_file.is_some(),
             root: self.root_string(),
-            temp_dir: self.temp_dir_string(),
             document,
         })
     }
@@ -784,10 +762,7 @@ impl Repository {
                 }
                 Mode::Commit => {
                     let snap = self.snapshot(Mode::Commit, context.revision.clone())?;
-                    snap.files
-                        .into_iter()
-                        .filter(|e| !e.directory)
-                        .collect()
+                    snap.files.into_iter().filter(|e| !e.directory).collect()
                 }
             }
         };
@@ -1007,9 +982,11 @@ impl Repository {
         })
     }
 
-    pub fn save(&self, document: &Document) -> Result<Vec<String>> {
+    pub fn markdown(&self, document: &Document) -> Result<String> {
         if document.root != self.root_string() {
-            return Err("Repository changed; refusing to save comments for another folder.".into());
+            return Err(
+                "Repository changed; refusing to share comments for another folder.".into(),
+            );
         }
         validate_document(document)?;
         let mut json = serde_json::to_vec_pretty(document).map_err(|e| e.to_string())?;
@@ -1017,27 +994,7 @@ impl Repository {
         if json.len() as u64 > MAX_COMMENTS {
             return Err("Comments exceed the 20 MiB limit.".into());
         }
-        let markdown = render_markdown(document);
-        let dir = self.temp_dir_path();
-        for (name, bytes) in [
-            (JSON_FILE, json.as_slice()),
-            (MARKDOWN_FILE, markdown.as_bytes()),
-        ] {
-            let mut temp = tempfile::Builder::new()
-                .prefix(".agentic-review-export-")
-                .tempfile_in(dir)
-                .map_err(|e| format!("Cannot create temporary comments file: {e}"))?;
-            temp.write_all(bytes)
-                .and_then(|_| temp.as_file().sync_all())
-                .map_err(|e| e.to_string())?;
-            temp.persist(dir.join(name))
-                .map_err(|e| format!("Cannot save {name}: {e}"))?;
-        }
-        let display_dir = PathBuf::from(self.temp_dir_string());
-        Ok(vec![
-            display_dir.join(JSON_FILE).display().to_string(),
-            display_dir.join(MARKDOWN_FILE).display().to_string(),
-        ])
+        Ok(render_markdown(document))
     }
 }
 

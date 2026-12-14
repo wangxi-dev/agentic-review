@@ -52,9 +52,8 @@ function controls(): void {
   const opened = !!documentData;
   $('open-folder').toggleAttribute('disabled', busy);
   $('open-file')?.toggleAttribute('disabled', busy);
-  $('export').toggleAttribute('disabled', busy || !opened);
+  $('feedback').toggleAttribute('disabled', busy || !documentData?.comments.length);
   $('copy-comments').toggleAttribute('disabled', busy || !opened);
-  $('copy-export-path').toggleAttribute('disabled', busy);
   $('refresh').toggleAttribute('disabled', busy || !opened);
   $<HTMLInputElement>('file-filter').disabled = busy || !opened || singleFileMode;
   document.querySelectorAll<HTMLButtonElement>('[data-search-mode]').forEach(button => {
@@ -91,34 +90,7 @@ async function run(action: () => Promise<void>): Promise<void> {
   try { await action(); } catch (error) { showError(error); }
   finally { busy = false; controls(); }
 }
-async function persist(showPaths = false): Promise<void> {
-  if (!documentData) return;
-  if (import.meta.env.MODE === 'web' && showPaths) {
-    const { downloadComments } = await import('./web-bridge');
-    downloadComments('md');
-    $('save-status').textContent = `Downloaded ${documentData.comments.length} comment(s) · Markdown`;
-    return;
-  }
-  $('save-status').textContent = 'Saving comments…';
-  try {
-    const paths = await call<string[]>('save_comments', { document: documentData });
-    const markdownPath = paths.find(path => path.endsWith('.md')) ?? '';
-    const jsonPath = paths.find(path => path.endsWith('.json')) ?? '';
-    $<HTMLInputElement>('markdown-path').value = markdownPath;
-    $<HTMLInputElement>('json-path').value = jsonPath;
-    $('export-location').textContent = markdownPath;
-    $('export-location').title = paths.join('\n');
-    if (showPaths) $('export-result').hidden = false;
-    dirty = false;
-    $('save-status').textContent = `Saved ${documentData.comments.length} comment(s) · temporary JSON + Markdown`;
-  } catch (error) {
-    dirty = true;
-    $('save-status').textContent = 'Not saved · use Export comments to retry';
-    throw error;
-  }
-}
 async function canNavigate(): Promise<boolean> {
-  if (dirty) await persist();
   if (draft().value.trim() && !(await ask('Discard the comment draft before navigating?'))) return false;
   resetDraft();
   return true;
@@ -515,6 +487,7 @@ async function refreshCommits(): Promise<void> {
 }
 async function openRepository(path: string): Promise<void> {
   if (!(await canNavigate())) return;
+  if (dirty && !(await ask('Discard the comments in this review and open another target?'))) return;
   const opened = await call<Opened>('open_repository', { path });
   documentData = opened.document;
   dirty = false;
@@ -526,17 +499,7 @@ async function openRepository(path: string): Promise<void> {
   clearFile('Loading…');
   $('root').textContent = opened.root;
   $('root').title = opened.root;
-  $('export-result').hidden = true;
-  if (import.meta.env.MODE === 'web') {
-    $('export-location').textContent = 'Browser memory · Copy or download comments before leaving';
-    $('export-location').title = $('export-location').textContent;
-    $('save-status').textContent = 'Browser sandbox · comments stay in memory';
-  } else {
-    const separator = opened.tempDir.includes('\\') ? '\\' : '/';
-    $('export-location').textContent = `${opened.tempDir.replace(/[\\/]$/, '')}${separator}agentic-review.comments.md`;
-    $('export-location').title = `${$('export-location').textContent} (cleared on shutdown)`;
-    $('save-status').textContent = 'Temporary session · comments cleared on exit';
-  }
+  $('save-status').textContent = 'Comments stay in memory until you close this review';
   $<HTMLInputElement>('file-filter').value = '';
   $<HTMLInputElement>('revision').value = 'HEAD';
   await loadSnapshot(singleFileMode || opened.initialFile ? 'folder' : 'diff');
@@ -550,9 +513,9 @@ async function changeComments(change: () => void): Promise<void> {
   if (!documentData) return;
   change();
   documentData.updatedAt = new Date().toISOString();
-  dirty = true;
+  dirty = documentData.comments.length > 0;
   drawComments(); drawFiles(); drawContent();
-  await persist();
+  $('save-status').textContent = `Saved ${documentData.comments.length} comment(s) in memory only`;
 }
 function drawComments(): void {
   const list = $('comment-list');
@@ -644,11 +607,12 @@ $('toggle-ignored')?.addEventListener('click', () => void run(async () => {
 }));
 $('welcome-open')?.addEventListener('click', chooseFolder);
 $('dismiss-error').addEventListener('click', () => { $('error').hidden = true; });
-$('export').addEventListener('click', () => void run(() => persist(true)));
-$('dismiss-export').addEventListener('click', () => { $('export-result').hidden = true; });
-$('copy-export-path').addEventListener('click', () => void run(async () => {
-  await navigator.clipboard.writeText($<HTMLInputElement>('markdown-path').value);
-  $('save-status').textContent = 'Markdown file path copied';
+$('feedback').addEventListener('click', () => void run(async () => {
+  if (!documentData?.comments.length) return;
+  if (draft().value.trim()) throw Error('Finish or discard your draft before sending feedback.');
+  await call('send_feedback', { document: documentData });
+  dirty = false;
+  $('save-status').textContent = `Sent all ${documentData.comments.length} comment(s) to agent`;
 }));
 $('copy-comments').addEventListener('click', () => void run(async () => {
   if (!documentData) return;
@@ -761,7 +725,7 @@ draft().addEventListener('keydown', event => { if ((event.ctrlKey || event.metaK
 document.addEventListener('keydown', event => {
   const mod = event.ctrlKey || event.metaKey;
   if (mod && event.key.toLowerCase() === 'o') { event.preventDefault(); chooseFolder(); }
-  if (mod && event.key.toLowerCase() === 's') { event.preventDefault(); void run(() => persist(true)); }
+  if (mod && event.key.toLowerCase() === 's') event.preventDefault();
   if (mod && event.shiftKey && event.key.toLowerCase() === 'f') {
     if (documentData && !singleFileMode) {
       event.preventDefault();
@@ -793,6 +757,7 @@ void handleClose(async () => {
   return true;
 }).catch(showError);
 void run(async () => {
+  if (import.meta.env.MODE !== 'web') $('feedback').hidden = !(await call<boolean>('feedback_enabled'));
   const path = await call<string | null>('startup_path');
   if (path) await openRepository(path);
 });

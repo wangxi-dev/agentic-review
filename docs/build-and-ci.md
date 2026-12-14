@@ -72,7 +72,7 @@ The build sequence is:
 
 The Cargo lockfile is enforced for Rust tests, linting, and packaging. The artifact helper rejects missing executables and non-empty staging directories to avoid publishing an incomplete build or unrelated leftover files.
 
-**`npm run test:native` is not run in hosted CI.** It exercises the real desktop window and WebView2, including close/restart behavior, and remains a local Windows smoke test. Hosted browser tests use mocked native IPC; Rust tests exercise real temporary Git repositories and filesystem exports.
+**`npm run test:native` is not run in hosted CI.** It exercises the real desktop window and WebView2, including close/restart behavior, and remains a local Windows smoke test. Hosted browser tests use mocked native IPC; Rust tests exercise real temporary Git repositories and in-memory review rendering.
 
 ## TPS locally, public npm in CI
 

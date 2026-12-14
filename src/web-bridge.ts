@@ -6,7 +6,6 @@ import sampleHtml from '../examples/sample.html?raw';
 import sampleJson from '../examples/oneline.json?raw';
 
 const ROOT = 'Browser sandbox (examples + Markdown diff)';
-const TEMP_DIR = 'browser-session';
 const COMMIT_LATEST = 'f4c9a12e8b3d7051a2c4e6f8901234567890abcd';
 const COMMIT_PREVIOUS = 'a7b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const COMMIT_INITIAL = '11223344556677889900aabbccddeeff00112233';
@@ -28,11 +27,11 @@ console.log(greet("reviewer"));
 const sampleMdBefore = sampleMd
   .replace('A sample document for the **agentic-review desktop app**.', 'A sample document for **agentic-review**.')
   .replace('Mermaid fences are displayed as code, not rendered as diagrams:', 'Mermaid fences are displayed as code:')
-  .replace('Adding a comment saves both `agentic-review.comments.json` and `agentic-review.comments.md` in the opened Git root.', 'Adding a comment stores session feedback in temporary files.');
+  .replace('Adding a comment saves both `agentic-review.comments.json` and `agentic-review.comments.md` in the opened Git root.', 'Adding a comment keeps feedback in memory.');
 
 const sampleMdAfter = sampleMd.replace(
   'Adding a comment saves both `agentic-review.comments.json` and `agentic-review.comments.md` in the opened Git root.',
-  'Adding a comment writes session feedback to temporary files that are cleared on exit.',
+  'Adding a comment keeps feedback in memory until exit.',
 );
 
 const sampleHtmlBefore = sampleHtml.replace('<h1>Sample HTML page</h1>', '<h1>HTML preview</h1>');
@@ -42,12 +41,6 @@ let customMarkdown = {
   new: sampleMdAfter,
 };
 
-let lastDocument: ReviewDocument = {
-  schemaVersion: 1,
-  root: ROOT,
-  updatedAt: '',
-  comments: [],
-};
 
 const workingFiles: FileEntry[] = [
   { path: 'markdown/compare.md', oldPath: null, status: 'M' },
@@ -101,23 +94,6 @@ export function setCustomMarkdown(oldText: string, newText: string): void {
   customMarkdown = { old: oldText, new: newText };
 }
 
-function downloadFile(filename: string, text: string, mime: string): void {
-  const blob = new Blob([text], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export function downloadComments(format: 'md' | 'json'): void {
-  if (format === 'md') {
-    downloadFile('agentic-review.comments.md', renderMarkdown(lastDocument), 'text/markdown;charset=utf-8');
-  } else {
-    downloadFile('agentic-review.comments.json', JSON.stringify(lastDocument, null, 2) + '\n', 'application/json;charset=utf-8');
-  }
-}
 
 function folderEntries(directory: string): FileEntry[] {
   const allPaths = workingFiles.map(file => file.path);
@@ -166,8 +142,7 @@ function readExample(path: string, context: Context): FileContent {
 export async function call<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   if (command === 'startup_path') return ROOT as T;
   if (command === 'open_repository') {
-    lastDocument = { schemaVersion: 1, root: ROOT, updatedAt: '', comments: [] };
-    return { root: ROOT, tempDir: TEMP_DIR, document: structuredClone(lastDocument) } satisfies Opened as T;
+    return { root: ROOT, document: { schemaVersion: 1, root: ROOT, updatedAt: '', comments: [] } } satisfies Opened as T;
   }
   if (command === 'list_commits') return commits as T;
   if (command === 'list_folder') return folderEntries(String(args.directory ?? '')) as T;
@@ -253,10 +228,6 @@ export async function call<T>(command: string, args: Record<string, unknown> = {
   }
   if (command === 'comments_markdown') {
     return renderMarkdown(args.document as ReviewDocument) as T;
-  }
-  if (command === 'save_comments') {
-    lastDocument = structuredClone(args.document as ReviewDocument);
-    return [`${TEMP_DIR}/agentic-review.comments.json`, `${TEMP_DIR}/agentic-review.comments.md`] as T;
   }
   throw new Error(`Unsupported command in web mode: ${command}`);
 }

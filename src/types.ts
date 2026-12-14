@@ -20,7 +20,7 @@ export interface ReviewDocument {
   updatedAt: string;
   comments: ReviewComment[];
 }
-export interface Opened { root: string; tempDir: string; document: ReviewDocument; initialFile?: string | null; singleFile?: boolean }
+export interface Opened { root: string; document: ReviewDocument; initialFile?: string | null; singleFile?: boolean }
 export interface FileEntry { path: string; oldPath: string | null; status: string; directory?: boolean; ignored?: boolean }
 export interface FileSearch { files: FileEntry[]; truncated: boolean }
 export interface ContentMatch { line: number; text: string }

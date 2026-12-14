@@ -41,11 +41,18 @@ await new Promise(resolve => server.close(resolve));
 const executable = resolve(process.env.AGENTIC_REVIEW_EXE || 'src-tauri/target/release/agentic-review.exe');
 let app;
 let browser;
+const feedback = [];
 async function launch() {
-  app = spawn(executable, ['nested'], {
+  app = spawn(executable, ['nested', '--feedback-stdio'], {
     cwd: root,
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, WEBVIEW2_USER_DATA_FOLDER: join(temporary, 'webview') },
-    stdio: 'ignore',
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  const { createInterface } = await import('node:readline');
+  const child = app;
+  createInterface({ input: child.stdout }).on('line', line => {
+    feedback.push(JSON.parse(line));
+    child.stdin.write('ok\n');
   });
   let spawnError;
   app.on('error', error => { spawnError = error; });
@@ -94,25 +101,13 @@ try {
   await page.getByLabel('Comment text').fill('Native persisted review comment.');
   await page.getByRole('button', { name: 'Add comment', exact: true }).click();
   await page.waitForFunction(() => document.getElementById('save-status')?.textContent?.startsWith('Saved 1'));
-  await page.getByRole('button', { name: 'Export comments', exact: true }).click();
-  await page.locator('#export-result').waitFor();
-  const exportedMd = await page.getByLabel('Exported Markdown path').inputValue();
-  const exportedJson = await page.getByLabel('Exported JSON path').inputValue();
-  assert.ok(!exportedJson.startsWith(root), 'Comments must be stored in temporary files, not inside the repository.');
   await assert.rejects(access(join(root, 'agentic-review.comments.json')));
   await assert.rejects(access(join(root, 'agentic-review.comments.md')));
-  const comments = JSON.parse(await readFile(exportedJson, 'utf8'));
-  assert.equal(comments.comments[0].text, 'Native persisted review comment.');
-  assert.equal(comments.comments[0].line, 1);
-  assert.match(await readFile(exportedMd, 'utf8'), /Native persisted review comment/);
-  await page.getByRole('button', { name: 'Copy path', exact: true }).click();
-  await page.waitForFunction(() => document.getElementById('save-status')?.textContent === 'Markdown file path copied');
+  assert.equal(feedback.length, 0);
   const clipboard = () => execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], { encoding: 'utf8', windowsHide: true }).trim();
-  assert.equal(clipboard(), exportedMd);
   await page.getByRole('button', { name: 'Copy all comments', exact: true }).click();
   await page.waitForFunction(() => document.getElementById('save-status')?.textContent?.startsWith('Copied all 1'));
   assert.match(clipboard(), /Native persisted review comment/);
-  await page.getByRole('button', { name: 'Dismiss export paths', exact: true }).click();
   await page.getByRole('button', { name: 'Git commit', exact: true }).click();
   await page.waitForFunction(() => document.getElementById('context-label')?.textContent?.startsWith('Commit ') && document.querySelector('.pierre-view')?.shadowRoot?.textContent?.includes('const value = 2'));
   assert.match(await page.locator('.pierre-view pre').textContent(), /const value = 2/);
@@ -154,7 +149,12 @@ try {
   await page.getByLabel('Comment text').fill('Native selected heading comment.');
   await page.getByRole('button', { name: 'Add comment', exact: true }).click();
   await page.waitForFunction(() => document.getElementById('save-status')?.textContent?.startsWith('Saved 2'));
-  assert.equal(JSON.parse(await readFile(exportedJson, 'utf8')).comments[1].quote, 'Native HTML');
+  await page.locator('#feedback').click();
+  await page.waitForFunction(() => document.querySelector('#save-status').textContent.startsWith('Sent all 2'));
+  assert.equal(feedback.length, 1);
+  assert.equal(feedback[0].type, 'review.feedback.v1');
+  assert.match(feedback[0].markdown, /Native persisted review comment/);
+  assert.match(feedback[0].markdown, /Native HTML/);
   await page.getByRole('button', { name: 'Copy all comments', exact: true }).click();
   await page.waitForFunction(() => document.getElementById('save-status')?.textContent?.startsWith('Copied all 2'));
   assert.match(clipboard(), /Selected HTML text:[\s\S]*Native HTML/);
@@ -173,15 +173,13 @@ try {
   assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('agentic-review.appearance.v1'))), { theme: 'dark', textSize: 'large' });
   await closeNormally();
   await stop();
-  await assert.rejects(access(exportedJson), 'Temporary JSON comment file must be cleared on shutdown.');
-  await assert.rejects(access(exportedMd), 'Temporary Markdown comment file must be cleared on shutdown.');
   page = await launch();
   assert.equal(await page.locator('.comment-card').count(), 0);
   assert.equal(await page.locator('#error').isVisible(), false);
   assert.equal(await page.getByLabel('Theme', { exact: true }).inputValue(), 'dark');
   assert.equal(await page.getByLabel('Text size', { exact: true }).inputValue(), 'large');
   await closeNormally();
-  console.log('Native smoke test passed: all review modes, lazy folders, filename glob search, JSON prettify, Markdown/HTML selection comments, clipboard and copyable temp export paths, PNG/JPEG/WebP, image comparison, theme/text-size persistence, temp cleanup on shutdown, and native close.');
+  console.log('Native smoke test passed: all review modes, lazy folders, filename glob search, JSON prettify, Markdown/HTML selection comments, clipboard and agent feedback, PNG/JPEG/WebP, image comparison, theme/text-size persistence, and native close.');
 } catch (error) {
   const page = browser?.contexts()[0]?.pages()[0];
   if (page) {

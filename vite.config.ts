@@ -7,7 +7,6 @@ function webSitePlugin(): Plugin {
   const transformDemoHtml = (html: string) => html
     .replace('<span class="local-badge">LOCAL</span>', '<span class="local-badge">WEB DEMO</span>')
     .replace('<button id="open-folder">Open folder…</button>', '<button id="open-folder" hidden>Open folder…</button>')
-    .replace('<button id="export" class="primary" disabled>Export comments</button>', '<button id="export" class="primary" disabled>Download comments</button>')
     .replace(
       /<div class="welcome">[\s\S]*?<\/div>\s*<\/div>/,
       '<div class="empty">Loading browser demo…</div>',
@@ -15,10 +14,6 @@ function webSitePlugin(): Plugin {
     .replace(
       'Local only · No server or account needed',
       'Browser demo · comments stay in memory',
-    )
-    .replace(
-      'JSON + Markdown · temporary session files (cleared on exit)',
-      'Copy or download comments before leaving',
     );
 
   return {

@@ -56,14 +56,10 @@ REVIEW FILES
 5. Add file or line comments; shift-click line numbers for a range. Images support
    file-level comments on the old/new version, not region annotations.
 
-COMMENTS AND EXPORT
-Comment changes automatically write both files to a session-scoped temporary directory
-outside the repository (deleted when the app exits):
-  agentic-review.comments.json
-  agentic-review.comments.md
-Use Copy all comments to copy Markdown to the clipboard, or Export comments to view
-and copy the temporary file paths while the app is running. All files/modes/commits
-from the current session are included.
+COMMENTS AND FEEDBACK
+Comments stay in memory until you close the review. Use Copy all comments to copy
+Markdown to the clipboard. When launched from a connected agent, Feedback to agent
+sends comments across all files, modes and commits to the launching session.
 
 PREVIEW LIMITS
 UTF-8 text: 5 MiB per file. Supported images: 20 MiB per version.
