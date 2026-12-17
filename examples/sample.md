@@ -26,9 +26,9 @@ def hello():
     return "Read locally, leave a comment, export feedback."
 ```
 
-## Mermaid source
+## Mermaid diagrams
 
-Mermaid fences are displayed as code, not rendered as diagrams:
+Both GitHub fenced syntax and Azure DevOps `::: mermaid` syntax are rendered as diagrams:
 
 ```mermaid
 flowchart LR
@@ -37,6 +37,12 @@ flowchart LR
     Read --> Comment[Add comments]
     Comment --> Export[Save JSON and Markdown]
 ```
+
+::: mermaid
+sequenceDiagram
+    Reviewer->>App: Click diagram block
+    App-->>Reviewer: Anchor comment to source line
+:::
 
 ## Images and appearance
 

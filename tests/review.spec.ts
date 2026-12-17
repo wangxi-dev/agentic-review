@@ -187,6 +187,37 @@ test('Markdown blocks are rendered and anchored to source lines; HTML is isolate
   expect(external).toEqual([]);
 });
 
+test('Markdown Preview renders both GitHub and Azure DevOps Mermaid diagrams with error fallback', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Full folder', exact: true }).click();
+  await page.locator('[data-directory="docs"]').click();
+  await page.locator('[data-path="docs/mermaid.md"]').click();
+
+  const diagrams = page.locator('.markdown .mermaid-diagram');
+  await expect(diagrams).toHaveCount(3);
+  await expect(diagrams.nth(0).locator('svg')).toBeVisible();
+  await expect(diagrams.nth(0)).toContainText('Start');
+  await expect(diagrams.nth(0)).toContainText('Finish');
+
+  await expect(diagrams.nth(1).locator('svg')).toBeVisible();
+  await expect(diagrams.nth(1)).toContainText('Alice');
+  await expect(diagrams.nth(1)).toContainText('Hello ADO');
+
+  // Clicking the Azure DevOps Mermaid block anchors to its exact source line (line 8).
+  await diagrams.nth(1).click();
+  await expect(page.locator('#anchor-label')).toHaveText('New line 8');
+
+  // Invalid Mermaid syntax falls back to showing an error notice and the original source block.
+  await expect(diagrams.nth(2).locator('.mermaid-error')).toBeVisible();
+  await expect(page.locator('.markdown-block[data-new="13"] pre code')).toContainText('Broken -->');
+
+  // Switching theme re-renders the diagrams cleanly.
+  const svgBefore = await diagrams.nth(0).locator('svg').getAttribute('id');
+  await page.locator('#theme-select').selectOption('dark');
+  await expect(diagrams.nth(0).locator('svg')).not.toHaveAttribute('id', svgBefore ?? '');
+  await expect(diagrams.nth(1).locator('svg')).toBeVisible();
+});
+
 test('feedback is opt-in and sends the whole review in one request', async ({ page }) => {
   await open(page);
   await expect(page.locator('#feedback')).toBeHidden();

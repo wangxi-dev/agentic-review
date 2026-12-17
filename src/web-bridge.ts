@@ -26,7 +26,7 @@ console.log(greet("reviewer"));
 
 const sampleMdBefore = sampleMd
   .replace('A sample document for the **agentic-review desktop app**.', 'A sample document for **agentic-review**.')
-  .replace('Mermaid fences are displayed as code, not rendered as diagrams:', 'Mermaid fences are displayed as code:')
+  .replace('Both GitHub fenced syntax and Azure DevOps `::: mermaid` syntax are rendered as diagrams:', 'Mermaid diagrams are rendered in Preview:')
   .replace('Adding a comment saves both `agentic-review.comments.json` and `agentic-review.comments.md` in the opened Git root.', 'Adding a comment keeps feedback in memory.');
 
 const sampleMdAfter = sampleMd.replace(

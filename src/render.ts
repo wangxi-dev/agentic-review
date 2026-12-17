@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify';
 import { normalizeDiffText, reviewPatch } from './diff';
 import { prettyJson } from './files';
 import { computeFoldRanges, type FoldRange } from './folding';
+import { disposeMermaid, normalizeMermaidSyntax, renderMermaidDiagrams, type MermaidBlock } from './mermaid';
 import { disposePierre, pierreEligible, renderPierre, type DiffStyle } from './pierre';
 import type { Anchor, FileContent, ReviewComment, View } from './types';
 
@@ -298,9 +299,10 @@ function preview(host: HTMLElement, source: string, options: RenderOptions, side
     return;
   }
   // Match Marked's newline normalization so block anchors agree with source line numbers.
-  const normalized = source.replace(/\r\n|\r/g, '\n');
+  const normalized = normalizeMermaidSyntax(source);
   const tokens = marked.lexer(normalized);
   const article = element('article', 'markdown');
+  const mermaidBlocks: MermaidBlock[] = [];
   let line = 1;
   for (const token of tokens) {
     const start = line;
@@ -321,13 +323,19 @@ function preview(host: HTMLElement, source: string, options: RenderOptions, side
     block.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); anchor(); } });
     block.querySelectorAll('img').forEach(img => { if (!img.getAttribute('src')?.startsWith('data:')) img.removeAttribute('src'); });
     block.querySelectorAll('pre code').forEach(code => {
-      if ((code.textContent?.length ?? 0) <= 250000) hljs.highlightElement(code as HTMLElement);
+      const text = code.textContent ?? '';
+      if (/\blanguage-mermaid\b/i.test(code.className) && text.length <= 250000 && code.parentElement) {
+        mermaidBlocks.push({ pre: code.parentElement, source: text });
+      } else if (text.length <= 250000) {
+        hljs.highlightElement(code as HTMLElement);
+      }
     });
     article.append(block);
     const comments = options.comments.filter(c => c.side === side && c.line !== null && c.line >= start && c.line < Math.max(start + 1, line));
     if (comments.length) article.append(inlineComments(comments));
   }
   host.append(article);
+  if (mermaidBlocks.length) renderMermaidDiagrams(host, mermaidBlocks);
 }
 
 function renderImages(host: HTMLElement, options: RenderOptions): void {
@@ -421,6 +429,7 @@ function renderFallbackDiff(
 
 export function renderContent(host: HTMLElement, options: RenderOptions): void {
   disposePierre(host);
+  disposeMermaid(host);
   foldStates.delete(host);
   host.replaceChildren();
   const { content, view, path } = options;

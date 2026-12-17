@@ -399,6 +399,11 @@ mark.find-match-current { background: var(--find-current-bg); color: var(--find-
 .markdown th { background: var(--panel); }
 .markdown-block { border-radius: 4px; position: relative; cursor: pointer; }
 .markdown-block:hover { outline: 2px solid var(--border-strong); outline-offset: 5px; }
+.mermaid-diagram { margin: 16px 0; padding: 18px; border: 1px solid var(--border); border-radius: 8px; overflow: auto; background: var(--panel); }
+.mermaid-diagram:empty { display: none; }
+.mermaid-diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.mermaid-diagram.mermaid-failed { padding: 0; border: 0; background: transparent; margin-bottom: 8px; }
+.mermaid-error { padding: 10px 14px; border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: 6px; background: var(--panel); color: var(--danger); font-size: .933rem; font-weight: 600; }
 
 #comment-scope { margin-left: auto; font-size: .867rem; padding: 5px; max-width: 140px; font-weight: 600; }
 #comment-form { padding: 0 16px 18px; border-bottom: 1px solid var(--border); }
