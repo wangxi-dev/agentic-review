@@ -9,17 +9,19 @@ pub fn enabled() -> bool {
     std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--feedback-stdio"))
 }
 
+type FeedbackRequest = (String, mpsc::Sender<bool>);
+
 // A single worker keeps acknowledgements ordered. Never reconnect a stale window
 // to another session, or reuse the pipe after an ambiguous timeout.
 #[derive(Default)]
-pub struct Feedback(std::sync::Mutex<Option<mpsc::Sender<(String, mpsc::Sender<bool>)>>>);
+pub struct Feedback(std::sync::Mutex<Option<mpsc::Sender<FeedbackRequest>>>);
 
 impl Feedback {
     pub fn connect() -> Self {
         if !enabled() {
             return Self::default();
         }
-        let (tx, rx) = mpsc::channel::<(String, mpsc::Sender<bool>)>();
+        let (tx, rx) = mpsc::channel::<FeedbackRequest>();
         std::thread::spawn(move || {
             for (markdown, reply) in rx {
                 let result = exchange(&markdown, io::stdin().lock(), io::stdout().lock());

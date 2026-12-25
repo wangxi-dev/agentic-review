@@ -1,4 +1,6 @@
-import hljs from 'highlight.js';
+import hljs from 'highlight.js/lib/common';
+import dockerfile from 'highlight.js/lib/languages/dockerfile';
+import powershell from 'highlight.js/lib/languages/powershell';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { normalizeDiffText, reviewPatch } from './diff';
@@ -7,6 +9,9 @@ import { computeFoldRanges, type FoldRange } from './folding';
 import { disposeMermaid, normalizeMermaidSyntax, renderMermaidDiagrams, type MermaidBlock } from './mermaid';
 import { disposePierre, pierreEligible, renderPierre, type DiffStyle } from './pierre';
 import type { Anchor, FileContent, ReviewComment, View } from './types';
+
+hljs.registerLanguage('dockerfile', dockerfile);
+hljs.registerLanguage('powershell', powershell);
 
 interface FoldState {
   ranges: FoldRange[];
