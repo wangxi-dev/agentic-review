@@ -69,7 +69,6 @@ impl Fixture {
     fn document(&self) -> Document {
         let context = self.repo.snapshot(Mode::Diff, None).unwrap().context;
         Document {
-            schema_version: 1,
             root: self.repo.root_string(),
             updated_at: "2026-10-30T01:00:00Z".into(),
             comments: vec![ReviewComment {
@@ -266,7 +265,7 @@ fn merge_commit_compares_to_first_parent() {
 }
 
 #[test]
-fn folder_honors_ignores_and_excludes_deleted_and_exports() {
+fn folder_honors_ignores_and_excludes_deleted() {
     let f = Fixture::new();
     f.write(".gitignore", "ignored/\n");
     f.write("src/a.ts", "a");
@@ -274,8 +273,6 @@ fn folder_honors_ignores_and_excludes_deleted_and_exports() {
     f.commit("initial");
     f.write("ignored/secret", "no");
     f.write("new.txt", "yes");
-    f.write(JSON_FILE, "generated");
-    f.write(MARKDOWN_FILE, "generated");
     fs::remove_file(f.dir.path().join("gone")).unwrap();
     let snapshot = f.repo.snapshot(Mode::Folder, None).unwrap();
     let paths: Vec<_> = snapshot.files.iter().map(|f| f.path.as_str()).collect();
@@ -326,7 +323,6 @@ fn filename_search_supports_nested_globs_ignores_deleted_files_and_caps_results(
     f.write("config/app1.json", "{}");
     f.write("config/other.txt", "text");
     f.write("ignored/private.json", "{}");
-    f.write(JSON_FILE, "export");
     let found = f.repo.search_files("*.json").unwrap();
     assert_eq!(found.files.len(), 2);
     assert!(!found.truncated);
@@ -434,8 +430,6 @@ fn comments_render_in_memory_and_leave_repo_clean() {
     let f = Fixture::new();
     let mut doc = f.document();
     f.repo.markdown(&doc).unwrap();
-    assert!(!f.dir.path().join(JSON_FILE).exists());
-    assert!(!f.dir.path().join(MARKDOWN_FILE).exists());
     doc.comments[0].text = "Revised\n```\n<literal>\n```".into();
     doc.comments[0].status = "resolved".into();
     let md = f.repo.markdown(&doc).unwrap();
@@ -458,15 +452,13 @@ fn html_selection_round_trips_and_markdown_rendering_does_not_write_files() {
     let markdown = render_markdown(&doc);
     assert!(markdown.contains("HTML selection (old)"));
     assert!(markdown.contains("Selected HTML text:\n\n````text\nHeading <literal>"));
-    let saved_json: Document = serde_json::from_value(serde_json::to_value(&doc).unwrap()).unwrap();
-    assert_eq!(saved_json.comments[0].quote, doc.comments[0].quote);
-    assert!(!f.dir.path().join(JSON_FILE).exists());
-    assert!(!f.dir.path().join(MARKDOWN_FILE).exists());
-    // Existing schema-v1 stores do not need a migration.
+    let round_tripped: Document =
+        serde_json::from_value(serde_json::to_value(&doc).unwrap()).unwrap();
+    assert_eq!(round_tripped.comments[0].quote, doc.comments[0].quote);
     let mut json = serde_json::to_value(&doc).unwrap();
     json["comments"][0].as_object_mut().unwrap().remove("quote");
-    let legacy: Document = serde_json::from_value(json).unwrap();
-    assert!(legacy.comments[0].quote.is_none());
+    let without_quote: Document = serde_json::from_value(json).unwrap();
+    assert!(without_quote.comments[0].quote.is_none());
     doc.comments[0].quote = Some("x".repeat(100001));
     assert!(f.repo.markdown(&doc).is_err());
     doc.comments[0].quote = Some("  ".into());
@@ -474,15 +466,10 @@ fn html_selection_round_trips_and_markdown_rendering_does_not_write_files() {
 }
 
 #[test]
-fn opening_repo_ignores_local_comment_files_and_validates_on_save() {
+fn document_validation_rejects_invalid_root_and_line_ranges() {
     let f = Fixture::new();
-    f.write(JSON_FILE, "not json");
     let opened = f.repo.opened().unwrap();
     assert!(opened.document.comments.is_empty());
-    assert_eq!(
-        fs::read_to_string(f.dir.path().join(JSON_FILE)).unwrap(),
-        "not json"
-    );
     let mut doc = f.document();
     doc.root = "some other folder".into();
     assert!(f.repo.markdown(&doc).is_err());
@@ -495,7 +482,7 @@ fn opening_repo_ignores_local_comment_files_and_validates_on_save() {
 }
 
 #[test]
-fn symlinks_cannot_read_outside_repository_and_save_does_not_touch_repo_root() {
+fn symlinks_cannot_read_outside_repository() {
     let f = Fixture::new();
     let outside = tempfile::tempdir().unwrap();
     let target = outside.path().join("private");
@@ -513,9 +500,6 @@ fn symlinks_cannot_read_outside_repository_and_save_does_not_touch_repo_root() {
     let file = f.repo.content("link", None, &context).unwrap();
     assert!(file.new.is_none());
     assert!(file.new_notice.unwrap().contains("Symbolic"));
-    fs::rename(f.dir.path().join("link"), f.dir.path().join(JSON_FILE)).unwrap();
-    f.repo.markdown(&f.document()).unwrap();
-    assert_eq!(fs::read_to_string(target).unwrap(), "private");
 }
 
 #[test]

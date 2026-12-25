@@ -15,7 +15,6 @@ export interface ReviewComment {
   updatedAt: string;
 }
 export interface ReviewDocument {
-  schemaVersion: number;
   root: string;
   updatedAt: string;
   comments: ReviewComment[];

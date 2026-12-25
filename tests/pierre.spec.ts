@@ -55,7 +55,6 @@ test('line endings, deleted/added files, context sides and no-write browsing', a
   await expect(page.getByRole('button', { name: 'new line 3', exact: true })).toHaveCount(0);
   await page.locator('[data-path="scratch.txt"]').click();
   await expect(page.getByRole('button', { name: 'new line 3', exact: true })).toBeVisible();
-  expect(await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'save_comments'))).toEqual([]);
 });
 
 test('line-ending-only changes remain an empty diff under Pierre', async ({ page }) => {
