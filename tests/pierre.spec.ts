@@ -97,7 +97,7 @@ test('navigation cancels a pending renderer and preference survives reload', asy
   });
   await page.goto('/?startup=1');
   await page.getByLabel('Diff layout').selectOption('split');
-  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  await page.getByRole('button', { name: 'Raw', exact: true }).click();
   await expect(page.locator('.code-table.source')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Diff layout')).toHaveValue('split');
