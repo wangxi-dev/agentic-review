@@ -576,22 +576,6 @@ function drawComments(): void {
 connectAppearanceControls();
 connectSidePanels();
 connectIcons();
-if (import.meta.env.MODE === 'web') {
-  void import('./web-mode').then(({ mountWebMode }) => {
-    mountWebMode(async () => {
-      await run(async () => {
-        if (mode !== 'diff') await loadSnapshot('diff');
-        const target = snapshot?.files.find(file => file.path === 'markdown/compare.md');
-        if (target) {
-          await openFile(target);
-          view = 'diff';
-          drawTabs();
-          drawContent();
-        }
-      });
-    });
-  });
-}
 $('open-folder')?.addEventListener('click', chooseFolder);
 $('open-file')?.addEventListener('click', chooseFile);
 $('toggle-ignored')?.addEventListener('click', () => void run(async () => {
@@ -753,11 +737,11 @@ document.addEventListener('keydown', event => {
 controls();
 void handleClose(async () => {
   if (busy) { showError('Please wait for the current operation to finish before closing.'); return false; }
-  if (dirty || draft().value.trim()) return ask('There are unsaved comments or an unfinished draft. Close and discard them?');
+  if (dirty || draft().value.trim()) return ask('There are unsubmitted comments or an unfinished draft. Close and discard them?');
   return true;
 }).catch(showError);
 void run(async () => {
-  if (import.meta.env.MODE !== 'web') $('feedback').hidden = !(await call<boolean>('feedback_enabled'));
+  $('feedback').hidden = !(await call<boolean>('feedback_enabled'));
   const path = await call<string | null>('startup_path');
   if (path) await openRepository(path);
 });

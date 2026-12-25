@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 
 const INTERMEDIATE_DIRS = [
   'dist',
-  'dist-web',
   'test-results',
   'playwright-report',
   join('src-tauri', 'gen'),
