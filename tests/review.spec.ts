@@ -100,7 +100,9 @@ test('full folder loads only immediate children and searches nested filenames wi
   await page.locator('[data-directory="src"]').click();
   await expect(page.locator('[data-path="src/main.ts"]')).toBeVisible();
   await page.locator('[data-directory="src"]').click();
+  await expect(page.locator('[data-path="src/main.ts"]')).toBeHidden();
   await page.locator('[data-directory="src"]').click();
+  await expect(page.locator('[data-path="src/main.ts"]')).toBeVisible();
   expect(await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'list_folder').length)).toBe(1);
   await page.getByLabel('Filter files').fill('*.json');
   await expect(page.locator('#file-count')).toHaveText('3');
