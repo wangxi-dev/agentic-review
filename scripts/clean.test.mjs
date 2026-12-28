@@ -15,7 +15,6 @@ async function touch(root, relPath, content = 'x') {
 async function createFixture() {
   const root = await mkdtemp(join(tmpdir(), 'ar-clean-'));
   await touch(root, 'dist/index.html');
-  await touch(root, 'dist-web/index.html');
   await touch(root, 'test-results/trace.zip');
   await touch(root, 'playwright-report/index.html');
   await touch(root, 'src-tauri/gen/schemas/desktop.json');
@@ -44,7 +43,6 @@ test('default clean removes intermediate build artifacts and preserves release e
 
     for (const removed of [
       'dist',
-      'dist-web',
       'test-results',
       'playwright-report',
       'src-tauri/gen',

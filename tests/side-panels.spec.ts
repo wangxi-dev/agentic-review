@@ -43,7 +43,6 @@ test('drag Files wider to read long file names or narrower for more code space w
   expect(await label.innerText()).toBe('main.ts');
   await expect(page.locator('#anchor-label')).toHaveText('New line 3');
   await expect(page.getByLabel('Comment text')).toHaveValue('Keep this draft');
-  expect(await page.evaluate(() => (window as any).testCalls.some((c: any) => c.command === 'save_comments'))).toBe(false);
 
   await page.reload();
   await expect.poll(() => width(files)).toBe(initial - 100);
@@ -117,7 +116,6 @@ test('hide both panels for a full-width viewer, then restore widths, filter, sel
   expect(await width(files)).toBe(left);
   await expect(page.getByLabel('Filter files')).toHaveValue('main.ts');
   await expect(page.locator('#file-path')).toHaveText(path);
-  expect(await page.evaluate(() => (window as any).testCalls.some((c: any) => c.command === 'save_comments'))).toBe(false);
 });
 
 test('collapsed state survives reload and restoring panels in a smaller window preserves space for code', async ({ page }) => {

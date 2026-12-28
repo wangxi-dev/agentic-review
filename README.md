@@ -1,229 +1,102 @@
 # agentic-review
 
-A standalone **Tauri desktop app** for reading local repositories and leaving review comments. It runs standalone or connects to the Pi session that launches it.
-
-- **Use the app:** [Launch](#launch), [appearance](#appearance-and-readability), [review modes](#three-review-modes), and [comments and feedback](#comments-and-feedback).
-- **Get an EXE:** [Download a GitHub build](#download-a-github-build) or [build on Windows](#build-on-windows).
-- **Maintain the build:** [Build and CI guide](docs/build-and-ci.md), including workflow activation and troubleshooting.
+A standalone Windows desktop app (Tauri) for reviewing local Git repositories and files—diffs, source code, Markdown (with Mermaid), sandboxed HTML, JSON, and images—and sending review comments to a coding agent or copying them as Markdown. Comments stay in memory; nothing is written to disk.
 
 ## Launch
 
-Launch `agentic-review.exe` to review the process's current working directory, or use **Open folder…** to choose a Git working tree. Selecting a subfolder opens its Git root. Linked Git worktrees are supported; bare repositories and non-Git folders are not. If the startup directory is not a Git working tree, use **Open folder…** to select one.
-
-From the directory containing the extracted executable, you can also open a repository directly in PowerShell:
-
 ```powershell
-.\agentic-review.exe "C:\work\my-repository"
-.\agentic-review.exe .
+agentic-review                         # review current working directory
+agentic-review "C:\work\my-repo"       # review a specific Git repository
+agentic-review "docs/design.md"        # open a single file
 ```
 
-Pass a file instead of a folder to select it in Full folder mode, for example `agentic-review "docs/diagram.png"` or `agentic-review "src/main.ts"`. Relative files resolve from the launching directory. The file must belong to a Git working tree.
+You can also pick a folder or file from the top bar. Linked Git worktrees are supported. Runtime requirements on Windows 10/11: **Git on `PATH`** and **Microsoft Edge WebView2 Runtime**.
 
-The second command reviews the current directory, which must be inside a Git working tree. If the executable is elsewhere, use its full path, for example `& "C:\Apps\agentic-review.exe" "C:\work\my-repository"`. Relative repository paths are resolved from the process's current working directory; omitting the path also reviews that directory.
+## Review modes & views
 
-With the executable's folder on your user `PATH`, launch it from any terminal or agent:
+- **Git diff** — combined staged, unstaged, and untracked changes against `HEAD`. Supports **Unified** and **Split** layouts (Pierre diff renderer with word-level highlights; falls back to plain unified diff above 250k chars or 4,000 lines).
+- **Git commit** — compare any commit (dropdown of recent 200 commits, or any hash/branch/tag) against its first parent.
+- **Full folder** — lazy folder tree with optional ignored-folder reveal, filename glob search (`*.json`, `src/app?.ts`), and full-text content search.
+- **Raw / Source** — syntax-highlighted source with line numbers, code folding, `Ctrl+F` in-file find, and a display-only **Prettify JSON** toggle for JSON files.
+- **Preview** — sanitized Markdown (including GitHub ```` ```mermaid ```` and Azure DevOps `::: mermaid :::` diagrams), sandboxed HTML (scripts/forms/external loads blocked), and **PNG / JPEG / WebP** image preview & side-by-side diff (up to 20 MiB per version).
+- **Appearance** — defaults to high-contrast **Light** theme (switchable to Dark or System) and adjustable text size (Standard / Large / Extra large), with resizable and collapsible side panels.
+
+## Comments & agent RPC
+
+All comments live in memory for the current session.
+
+- Click a line number (Shift-click for a range) in Diff or Raw view, click a block in Markdown Preview, select text in HTML Preview, or use file-level comments for images/binaries.
+- **Copy all comments** copies the full review as Markdown to the clipboard.
+- **Feedback to agent** sends all comments in one request when launched with `--feedback-stdio`.
+
+### Stdio RPC protocol
+
+Launch the app with private stdin/stdout pipes:
 
 ```powershell
-agentic-review                         # review the caller's current directory
-agentic-review "C:\work\my-repository" # review an explicit repository
+agentic-review <path> --feedback-stdio
 ```
 
-Agents should set their command's working directory to the repository being reviewed. To launch without waiting for the desktop app to close, use `Start-Process agentic-review -WorkingDirectory (Get-Location).Path` in PowerShell. After changing your user `PATH`, restart your terminal or agent host so it inherits the updated environment.
+On each click of **Feedback to agent**, the app writes one UTF-8 JSON line to stdout:
 
-The executable needs **Git on PATH** and the **Microsoft Edge WebView2 Runtime** (normally present on Windows 10/11). It does not need Node.js, Rust, Python, a local server, or an internet connection at runtime. The NSIS installer can install WebView2 if missing; that first-time runtime installation may require internet access.
+```json
+{"type":"review.feedback.v1","markdown":"# Review comments\n..."}
+```
 
-## Appearance and readability
+The host agent replies on stdin within 10 seconds with `ok\n` (accepted) or `error\n` (rejected).
 
-The app defaults to **Light** mode with high-contrast text, heavier font weights, 16 px source text, and larger comment/toolbar labels. Use the controls in the top bar:
+For Pi, copy `integrations/pi/launch-agentic-review.ts` into `~/.pi/agent/extensions/`, run `/reload`, and invoke `/launch-agentic-review [path]`.
 
-- **Theme:** Light, Dark, or System. System follows Windows appearance changes; Light stays light even if Windows uses dark mode.
-- **Text size:** Standard, Large, or Extra large. This scales the interface, source/diffs, Markdown, and comments together.
-
-Both preferences are remembered locally across restarts and repositories. Switching appearance does not reload your file, clear your comment draft, or write anything into the repository. Syntax highlighting and diff colors adapt to the selected theme. Images retain their original colors, and sandboxed HTML retains its authored appearance.
-
-## Three review modes
-
-| Mode | Files and contents |
-| --- | --- |
-| **Git diff** | Default view: combined staged + unstaged changes against `HEAD`, plus untracked, non-ignored files. Untracked folders stay collapsed and load one level at a time when expanded. An unborn repository uses an empty baseline. |
-| **Git commit** | A selected commit against its **first parent**, using the actual committed contents, not the working tree. A root commit uses an empty baseline. Pick from the recent-commits dropdown (up to 200 commits from `HEAD`) or enter any hash, branch, or tag. |
-| **Full folder** | Loads root folders and files first; expand a folder to load its immediate children. Search finds tracked and untracked files throughout the repository, respecting ignores. Tracked files remain visible even if they match ignore rules. |
-
-**Refresh** reloads the file list and current contents; there is no automatic file watching. Git diff shows the net working-tree difference against `HEAD`, not separate staged and unstaged patches, so changes that cancel each other out will not appear. The app does not stage, commit, check out, or modify source files. A rename retains the previous path; deleted files can be read and commented on from the old side.
-
-Drag the divider beside **Files** or **Comments** to resize that panel. Widen Files to read full repository-relative paths, or widen Comments for longer notes. The two small panel buttons beside **Refresh** hide or show each side independently. Hide both for a full-width viewer; use the same buttons to bring them back. Hiding a panel keeps your file selection and unfinished comment. Widths and visibility are remembered locally.
-
-Double-click either divider to restore its default width. With a divider focused, Left/Right moves it, Home/End sets the panel to its minimum/maximum width, and Enter resets it.
-
-### Reading files
-
-- **Source:** syntax highlighting, line numbers, and inline comments.
-- **Diff:** highlighted unified changes with separate old/new line anchors and `+` / `-` markers in a dedicated gutter. LF/CRLF differences are normalized so Windows line endings do not turn a small edit into a whole-file replacement. Whitespace changes and missing-final-newline markers are preserved.
-- The file list uses `+` for added or untracked files and `-` for deleted files. Hover over the marker to see the status.
-- **Preview:** rendered Markdown and sandboxed HTML, available alongside source; **PNG, JPG/JPEG, and WebP** files open as images.
-- Click a source/diff line number to anchor a comment. Shift-click another line on the same side for a range.
-- Click a Markdown block to anchor a comment to its starting source line. In HTML Preview, select text and click **Comment on selection**. The comment retains the selected text as a quote; use Source when you need a line-number anchor.
-- Search filenames or paths with plain text, or use wildcards: `*.json`, `app?.ts`, `src/*.json`. Matching is case-insensitive; `*` matches any characters and `?` matches one. In Full folder mode, search runs across the repository after a short typing delay and displays up to 500 matches. Clear the search to return to the folder tree.
-- **Prettify JSON:** formats JSON for reading without changing the file. **Original JSON** restores the original source. Formatting preserves large numeric literals and duplicate keys. Use Source for line comments; formatted line numbers are display-only.
-
-HTML scripts, navigation, forms, and external resources are blocked. Markdown is sanitized; links do not navigate away from the app. Embedded data images are supported. External or repository-relative images/stylesheets are not loaded; inline HTML styles are supported. Mermaid blocks using either GitHub fences (```` ```mermaid ````) or Azure DevOps syntax (`::: mermaid ... :::`) are rendered as sanitized SVGs in Markdown Preview, falling back to source code on syntax errors.
-
-Text previews require UTF-8 and are limited to **5 MiB**. Unsupported binary files, symbolic links, submodules, and oversized files show an explanatory notice and still allow file-level comments. Files over 250,000 characters skip syntax highlighting; source/diff views stop at 20,000 rows, and diff computation has a one-second time limit to keep the UI responsive. JSON files support Source, Diff, and a display-only prettify toggle; diffs always use the original text.
-
-### Diff layout
-
-Text diffs use Pierre with word-level highlights and expandable context. Use **Layout** above a text diff to choose **Unified** (the default) or **Split**. Switching layouts keeps your comment draft and anchor; your choice is remembered locally.
-
-Unified exposes new-side anchors for unchanged context; use Split to comment on old-side context. Large diffs above 250,000 combined characters or 4,000 combined source lines fall back to a plain unified diff automatically. Source, document previews, and image review are unchanged.
-
-Toolbar and file icons use a bundled subset of Pierre's SVGs, with text labels and separate Git status markers.
-
-### Image review
-
-Open a `.png`, `.jpg`, `.jpeg`, or `.webp` file directly from the file list in any review mode. Images are loaded locally from the working tree or the selected Git commit, not via a filesystem web server.
-
-- **Preview** shows the image with its pixel dimensions and a transparency checkerboard.
-- **Fit / 100%** switches between fitting the pane and the image's original pixel size; oversized images can be scrolled.
-- **Diff** shows before/after images side by side (stacked in narrow panes), including added, deleted, and renamed images. This is a visual comparison, not a computed pixel-difference map.
-- **Comment on old/new image** creates a file-level comment on that version. Image region annotations are not supported.
-
-Image files are limited to **20 MiB per version**. File signatures are checked before displaying; corrupt or unsupported data shows an explanatory notice. For sample assets, see `tests/fixtures/sample.{png,jpg,webp}`. Standalone image previews do not enable external or relative-image fetching inside Markdown/HTML documents.
-
-## Comments and feedback
-
-Comments live in memory. Closing the review or opening another target clears them. **Copy all comments** copies Markdown to the clipboard. The app writes no temporary or exported comment files.
-
-For Pi, install `integrations/pi/launch-agentic-review.ts` in `~/.pi/agent/extensions/`, run `/reload`, then `/launch-agentic-review [path]`. The launcher uses `~/.pi/agent/bin/agentic-review-preview.exe` on Windows if present, otherwise `agentic-review` on PATH.
-
-**Feedback to agent** sends all added comments across files, modes and commits, including resolved comments, as one user message. Finish drafts first. Pi starts a reply or queues a follow-up if busy. Sent comments enter the Pi conversation and remain in the review; clicking again sends the entire review again. Reloading or switching Pi sessions disconnects existing windows.
-
-Other agents can launch `agentic-review <path> --feedback-stdio` with private pipes. Read one UTF-8 JSON line from stdout per click (`{"type":"review.feedback.v1","markdown":"..."}`), then write `ok\n` to stdin on acceptance or `error\n` on rejection within ten seconds. No listener or shared file is needed.
-
-- Each comment records its path, previous path for renames, mode, base/revision hashes, old/new side, line/range or selected HTML text, status, and timestamps.
-- Working-tree comments record the baseline commit, but **do not snapshot working-tree file contents**. Line anchors are not automatically rebased after subsequent edits. Historical commit comments can reopen their recorded commit while it remains available in Git.
-- **This file** shows comments from every review of the current file, with their context labels. Inline comments only show for the active review context. **All comments** includes every file; clicking a comment opens its recorded context.
-- The review payload is limited to **20 MiB** and **10,000 comments**, with **100,000 UTF-8 bytes per comment**. The editor also limits input length.
-
-### Keyboard shortcuts
+### Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl/Cmd+O | Open a repository |
-| Ctrl/Cmd+Enter in the comment box | Add/save comment |
+| `Ctrl+O` | Open folder |
+| `Ctrl+F` | Find in current file |
+| `Ctrl+Enter` | Add or save comment |
 
-## Download a GitHub build or release
+## Downloads & CI
 
-**[Build Windows app](https://github.com/wangxi-dev/agentic-review/actions/workflows/windows-build.yml)** builds a Windows x64 executable and installer on:
+GitHub Actions (`.github/workflows/windows-build.yml`) runs on `windows-2022` with Node.js 24 and Rust stable:
 
-- Every push to `main` (uploads a 30-day Actions artifact).
-- Every `v*` tag push (e.g. `git tag v0.2.0 && git push origin v0.2.0`), which creates or updates a **GitHub Release** with `agentic-review.exe`, `agentic-review_<version>_x64-setup.exe`, `README.txt`, and `SHA256SUMS.txt`.
-- Manual runs: **Actions → Build Windows app → Run workflow** (optionally enter a `release_tag` such as `v0.2.0` to publish a GitHub Release without pushing a tag).
+- **Pull requests**: runs script/integration tests, `npm run build`, frontend unit tests, `cargo fmt`, `cargo test`, `cargo clippy -D warnings`, Playwright Edge UI tests, and verifies `tauri build --no-bundle`.
+- **Push to `main` / manual dispatch**: runs the full suite and uploads a 30-day Windows x64 artifact (`agentic-review.exe`, `agentic-review_<version>_x64-setup.exe`, `README.txt`, `SHA256SUMS.txt`).
+- **Tags (`v*`) or manual dispatch with `release_tag`**: publishes the staged files to a GitHub Release.
 
-On GitHub Releases, download `agentic-review.exe` (portable) or `agentic-review_<version>_x64-setup.exe` (installer) directly—no GitHub login required for public repositories.
+CI rewrites only the TPS tarball prefix in the runner's copy of `package-lock.json` via `scripts/use-public-npm.mjs` and installs from public npm while keeping versions and integrity hashes locked.
 
-For Actions artifacts on `main`, open the run's **Summary → Artifacts** and download `agentic-review-windows-x64-<version>-<run-number>-<attempt>` (requires GitHub sign-in; retained for 30 days).
+## Local development (Windows)
 
-Included files:
+Prerequisites: Node.js 24, Rust stable (MSVC), Visual Studio C++ Build Tools + Windows SDK, Git, and Microsoft Edge / WebView2.
+
+```powershell
+npm ci                   # local checkouts use .npmrc (TPS); refresh auth with vsts-npm-auth -config .npmrc -F
+npm run desktop          # Tauri dev window with Vite HMR
+npm run build            # type-check + build dist/
+npm run rebuild          # build release EXE (--no-bundle) and refresh local Pi preview binary
+npm run package          # build release EXE + NSIS installer
+npm run clean            # remove intermediate build outputs while preserving release EXE
+```
+
+### Tests
+
+```powershell
+npm test                                       # Vitest frontend unit tests
+npm run test:ci                                # CI lockfile & clean script tests
+node --test integrations/pi/feedback.test.mjs  # Pi RPC adapter tests
+npm run test:rust                              # Rust Git, security, and review tests (run npm run build first)
+npm run test:ui                                # Playwright Edge UI tests
+npm run test:native                            # Windows WebView2 smoke test against built release EXE
+```
+
+## Layout
 
 ```text
-agentic-review.exe                        # standalone executable
-agentic-review_<version>_x64-setup.exe     # per-user Windows installer
-README.txt                               # usage, requirements, and source commit
-SHA256SUMS.txt                            # checksums for the included files
+.github/workflows/windows-build.yml  Windows x64 CI and release workflow
+integrations/pi/                     Pi extension and RPC tests
+scripts/                             Rebuild, clean, public-npm CI helper, artifact staging
+src/                                 TypeScript UI, Pierre diff, Mermaid, folding, find
+src-tauri/                           Tauri Rust backend (read-only Git, safe file reads, stdio RPC)
+tests/                               Playwright UI tests and native WebView2 smoke test
+examples/                            Sample files for trying renderers
 ```
-
-These are **unsigned** builds, so Windows SmartScreen may warn about an unrecognized application.
-
-### CI configuration
-
-The workflow in `.github/workflows/windows-build.yml` uses a GitHub-hosted Windows 2022 runner with Node.js 24, Rust stable, the installed MSVC/Windows SDK toolchain, and Microsoft Edge. It builds the frontend, runs the CI-helper/unit/Rust/browser tests and Rust formatting/lint checks, then builds the release executable and NSIS installer with the Cargo lockfile enforced. When test outputs exist, `windows-test-diagnostics-<run-number>-<attempt>` is uploaded separately and retained for **7 days**; it does not contain the app. The interactive WebView2 native smoke test remains a local test.
-
-See the [build and CI guide](docs/build-and-ci.md) if the workflow is not visible, a build fails, or an artifact has expired. A local validation does not imply that a hosted build has run successfully; check the specific GitHub run before downloading.
-
-**No PAT, TPS credentials, signing certificate, or custom repository secrets are required.** The workflow has read-only repository permissions. It uses `scripts/use-public-npm.mjs` to replace only the TPS tarball URLs in the runner's copy of `package-lock.json`, then runs `npm ci` against public npm. Locked versions and integrity hashes are preserved; unknown package sources cause a failure rather than silently switching feeds. Your checked-in `.npmrc` and local TPS setup are unchanged.
-
-To verify a downloaded executable's checksum in PowerShell, compare this output with `SHA256SUMS.txt`:
-
-```powershell
-Get-FileHash .\agentic-review.exe -Algorithm SHA256
-```
-
-## Static web sandbox
-
-A static browser build (`npm run build:web`, output in `dist-web/`, deployed by `.github/workflows/pages.yml`) reuses the same review UI and diff/preview renderers with an in-memory browser bridge (`src/web-bridge.ts`). It includes sample diff, Markdown, HTML, and JSON files, a **Before / After Markdown** editor to diff your own Markdown text, commit history selection, and **Copy all comments** / **Download Markdown** / **Download JSON** actions.
-
-```powershell
-npm run dev:web          # run the browser sandbox locally on http://127.0.0.1:1421
-npm run build:web        # build the static site to dist-web/
-npm run preview:web      # preview the built static site
-```
-
-## Build on Windows
-
-Build prerequisites:
-
-- Node.js **24 recommended** (22.12+ supported) and npm
-- Rust stable with the MSVC toolchain
-- Visual Studio C++ Build Tools and a Windows SDK
-- Git and WebView2
-
-This checkout uses the **TPS npm feed** in `.npmrc`. Credentials belong in your user-level npm configuration, never in this repository. If authentication expires, refresh with your installed credential helper:
-
-```powershell
-vsts-npm-auth -config .npmrc -F
-npm ci
-npm run desktop
-```
-
-Build the executable and Windows installer:
-
-```powershell
-npm run package
-```
-
-Artifacts:
-
-```text
-src-tauri/target/release/agentic-review.exe
-src-tauri/target/release/bundle/nsis/agentic-review_<version>_x64-setup.exe
-```
-
-For only the executable, without building an installer:
-
-```powershell
-npm run rebuild  # frontend + desktop EXE, refresh existing Pi preview, report elapsed time
-```
-
-All renderers are bundled locally, not loaded from CDNs. The build configuration currently targets the Windows NSIS installer; other Tauri platforms require their native toolchains and a corresponding bundle target.
-
-## Tests
-
-```powershell
-npm test                 # comment context, anchor, and appearance unit tests
-npm run test:ci          # CI registry preparation / lockfile integrity tests
-npm run test:rust        # real temporary Git repositories + feedback/security tests
-node --test integrations/pi/feedback.test.mjs  # Pi adapter (Node 24+)
-npm run test:ui          # Edge browser UI tests with mocked native IPC
-npm run test:native      # built release EXE + real Tauri IPC + WebView2 (Windows)
-```
-
-Run `npm run build` before `npm run test:rust` in a clean checkout so the frontend assets are present. `test:ui` requires Microsoft Edge and covers theme persistence, text sizing, text contrast, previews, image comparison, and comment workflows. `test:native` requires a release build first; it launches the executable against a temporary repository, checks all three modes and image formats, checks the feedback pipe, and verifies appearance settings survive restarting the app. Screenshots are saved as `test-results/native-review.png`, `native-dark.png`, and `native-images.png`. Its temporary debugging port is enabled only for that test process, not in the shipped app configuration.
-
-## Source layout
-
-```text
-.github/workflows/            Windows CI build and downloadable artifacts
-docs/build-and-ci.md          CI activation, build maintenance, troubleshooting
-scripts/                     Public-registry CI preparation and artifact staging
-src/                         TypeScript review UI, renderers, native IPC adapter
-src-tauri/src/repository.rs   Read-only Git access, safe file reads, comment rendering
-src-tauri/src/main.rs         Native commands, startup path, application setup
-src-tauri/src/tests.rs        Git and review tests
-src-tauri/tauri.conf.json     Desktop window, CSP, installer configuration
-tests/                       Browser integration tests and native smoke test
-examples/                    Small files for trying source and preview renderers
-```
-
-The files in `examples/` and `tests/fixtures/` are demonstration content, not application configuration. Open this repository in **Full folder** mode to try them without changing or committing any files.
-
-The previous `local-server/`, `site/`, `skills/`, AI review/checker workflows, and their obsolete documentation have been deleted rather than retained as a compatibility layer.

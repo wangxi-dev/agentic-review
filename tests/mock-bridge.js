@@ -4,7 +4,7 @@ const hash = 'a'.repeat(40);
 const previous = 'b'.repeat(40);
 const initial = 'c'.repeat(40);
 const imageFixtures = {}; // Populated by the test harness from actual image files.
-const blank = () => ({ schemaVersion: 1, root, updatedAt: '', comments: [] });
+const blank = () => ({ root, updatedAt: '', comments: [] });
 let saved = blank();
 window.testSaved = saved;
 window.testCalls = [];

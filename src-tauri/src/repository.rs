@@ -9,8 +9,6 @@ use std::{
 };
 
 pub type Result<T> = std::result::Result<T, String>;
-pub const JSON_FILE: &str = "agentic-review.comments.json";
-pub const MARKDOWN_FILE: &str = "agentic-review.comments.md";
 const MAX_FILE: u64 = 5 * 1024 * 1024;
 const MAX_IMAGE: u64 = 20 * 1024 * 1024;
 const MAX_COMMENTS: u64 = 20 * 1024 * 1024;
@@ -53,7 +51,6 @@ pub struct ReviewComment {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Document {
-    pub schema_version: u32,
     pub root: String,
     pub updated_at: String,
     pub comments: Vec<ReviewComment>,
@@ -193,12 +190,6 @@ fn text(bytes: Vec<u8>) -> Result<String> {
     })
 }
 
-fn reserved(path: &str) -> bool {
-    path.eq_ignore_ascii_case(JSON_FILE)
-        || path.eq_ignore_ascii_case(MARKDOWN_FILE)
-        || path.starts_with(".agentic-review-export-")
-}
-
 fn relative(path: &str) -> Result<()> {
     if path.is_empty()
         || path.contains(['\\', ':', '\0'])
@@ -290,7 +281,6 @@ impl Repository {
 
     pub fn opened(&self) -> Result<Opened> {
         let document = Document {
-            schema_version: 1,
             root: self.root_string(),
             updated_at: String::new(),
             comments: vec![],
@@ -422,10 +412,7 @@ impl Repository {
         if context.mode == Mode::Diff && !working_status.iter().any(|entry| entry.status != "?") {
             return Ok(Snapshot {
                 context,
-                files: working_status
-                    .into_iter()
-                    .filter(|entry| !reserved(&entry.path))
-                    .collect(),
+                files: working_status,
             });
         }
         let mut entries = BTreeMap::new();
@@ -483,10 +470,7 @@ impl Repository {
         }
         Ok(Snapshot {
             context,
-            files: entries
-                .into_values()
-                .filter(|f| !reserved(&f.path))
-                .collect(),
+            files: entries.into_values().collect(),
         })
     }
 
@@ -522,7 +506,7 @@ impl Repository {
             } else {
                 format!("{directory}/{name}")
             };
-            if relative(&path).is_err() || reserved(&path) {
+            if relative(&path).is_err() {
                 continue;
             }
             let kind = entry.file_type().map_err(|e| e.to_string())?;
@@ -652,7 +636,7 @@ impl Repository {
             } else {
                 &path
             };
-            if reserved(&path) || !matcher.is_match(target) {
+            if !matcher.is_match(target) {
                 continue;
             }
             // Only stat matching results, never every file in the repository.
@@ -719,7 +703,6 @@ impl Repository {
                     paths.dedup();
                     paths
                         .into_iter()
-                        .filter(|p| !reserved(p))
                         .map(|path| FileEntry {
                             path,
                             old_path: None,
@@ -745,7 +728,7 @@ impl Repository {
                                     &entry.path,
                                 ],
                             )?)?;
-                            for path in raw.split('\0').filter(|p| !p.is_empty() && !reserved(p)) {
+                            for path in raw.split('\0').filter(|p| !p.is_empty()) {
                                 expanded.push(FileEntry {
                                     path: path.to_owned(),
                                     old_path: None,
@@ -1118,9 +1101,6 @@ fn parse_status(raw: &str) -> Result<Vec<FileEntry>> {
 }
 
 fn validate_document(doc: &Document) -> Result<()> {
-    if doc.schema_version != 1 {
-        return Err("Unsupported comment schema version.".into());
-    }
     if doc.comments.len() > 10000 {
         return Err("Too many comments (maximum 10,000).".into());
     }

@@ -1,5 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
-import { cpSync, mkdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // Shiki ships 260+ grammars; keep the common languages developers review so
@@ -133,86 +133,24 @@ function trimPierrePlugin(): Plugin {
   };
 }
 
-function webSitePlugin(): Plugin {
-  const landingPath = resolve(__dirname, 'web-index.html');
-  const transformDemoHtml = (html: string) => html
-    .replace('<span class="local-badge">LOCAL</span>', '<span class="local-badge">WEB DEMO</span>')
-    .replace('<button id="open-folder">Open folder…</button>', '<button id="open-folder" hidden>Open folder…</button>')
-    .replace(
-      /<div class="welcome">[\s\S]*?<\/div>\s*<\/div>/,
-      '<div class="empty">Loading browser demo…</div>',
-    )
-    .replace(
-      'Local only · No server or account needed',
-      'Browser demo · comments stay in memory',
-    );
-
-  return {
-    name: 'agentic-review-web-site',
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const url = req.url?.split('?')[0];
-        if (url === '/' || url === '/index.html') {
-          res.setHeader('Content-Type', 'text/html; charset=utf-8');
-          res.end(readFileSync(landingPath, 'utf8'));
-          return;
-        }
-        if (url === '/demo.html') {
-          req.url = '/index.html';
-        }
-        next();
-      });
-    },
-    transformIndexHtml(html) {
-      return transformDemoHtml(html);
-    },
-    enforce: 'post',
-    generateBundle(_options, bundle) {
-      const demo = bundle['index.html'];
-      if (demo && demo.type === 'asset') {
-        demo.fileName = 'demo.html';
-        delete bundle['index.html'];
-        bundle['demo.html'] = demo;
-      }
-      this.emitFile({
-        type: 'asset',
-        fileName: 'index.html',
-        source: readFileSync(landingPath, 'utf8'),
-      });
-    },
-  };
-}
-
-export default defineConfig(({ mode }) => {
-  const isWeb = mode === 'web';
-  const outDir = isWeb ? 'dist-web' : 'dist';
-  return {
-    base: isWeb ? './' : '/',
-    clearScreen: false,
-    server: {
-      host: '127.0.0.1',
-      port: isWeb ? 1421 : 1420,
-      strictPort: true,
-      // The Windows linker can hold exclusive locks on Cargo outputs during a build.
-      watch: { ignored: ['**/src-tauri/target/**'] },
-    },
-    envPrefix: ['VITE_', 'TAURI_ENV_*'],
-    plugins: [
-      prebuiltMermaidPlugin(outDir),
-      trimPierrePlugin(),
-      ...(isWeb ? [webSitePlugin()] : []),
-    ],
-    resolve: isWeb
-      ? {
-          alias: [
-            { find: /^\.\/bridge$/, replacement: resolve(__dirname, 'src/web-bridge.ts') },
-          ],
-        }
-      : undefined,
-    build: {
-      target: 'es2022',
-      outDir,
-      reportCompressedSize: false,
-    },
-  };
+export default defineConfig({
+  base: '/',
+  clearScreen: false,
+  server: {
+    host: '127.0.0.1',
+    port: 1420,
+    strictPort: true,
+    // The Windows linker can hold exclusive locks on Cargo outputs during a build.
+    watch: { ignored: ['**/src-tauri/target/**'] },
+  },
+  envPrefix: ['VITE_', 'TAURI_ENV_*'],
+  plugins: [
+    prebuiltMermaidPlugin('dist'),
+    trimPierrePlugin(),
+  ],
+  build: {
+    target: 'es2022',
+    outDir: 'dist',
+    reportCompressedSize: false,
+  },
 });

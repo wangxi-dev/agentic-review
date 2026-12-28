@@ -100,7 +100,9 @@ test('full folder loads only immediate children and searches nested filenames wi
   await page.locator('[data-directory="src"]').click();
   await expect(page.locator('[data-path="src/main.ts"]')).toBeVisible();
   await page.locator('[data-directory="src"]').click();
+  await expect(page.locator('[data-path="src/main.ts"]')).toBeHidden();
   await page.locator('[data-directory="src"]').click();
+  await expect(page.locator('[data-path="src/main.ts"]')).toBeVisible();
   expect(await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'list_folder').length)).toBe(1);
   await page.getByLabel('Filter files').fill('*.json');
   await expect(page.locator('#file-count')).toHaveText('3');
@@ -129,7 +131,6 @@ test('JSON prettify preserves numeric text, leaves files unchanged and keeps lin
   await expect(page.locator('.code-line')).toHaveCount(1);
   await page.getByRole('button', { name: 'new line 1', exact: true }).click();
   await expect(page.locator('#anchor-label')).toHaveText('New line 1');
-  expect(await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'save_comments').length)).toBe(0);
   await page.locator('[data-directory="config"]').click();
   await page.locator('[data-path="config/bad.json"]').click();
   await page.getByRole('button', { name: 'Prettify JSON', exact: true }).click();
@@ -229,17 +230,16 @@ test('feedback is opt-in and sends the whole review in one request', async ({ pa
   }
   await page.locator('#feedback').click();
   await expect(page.locator('#save-status')).toContainText('Sent all 2');
-  const calls = await page.evaluate(() => (window as any).testCalls.filter((c: any) => ['send_feedback', 'save_comments'].includes(c.command)));
+  const calls = await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'send_feedback'));
   expect(calls).toHaveLength(1);
   expect(calls[0].args.document.comments.map((c: any) => c.text)).toEqual(['First', 'Second']);
 });
 
-test('copy all comments includes other files, contexts and resolved comments without saving', async ({ page, context }) => {
+test('copy all comments includes other files, contexts and resolved comments', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page);
   await page.getByRole('button', { name: 'Copy all comments', exact: true }).click();
   await expect(page.locator('#save-status')).toContainText('Copied all 0');
-  expect(await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'save_comments').length)).toBe(0);
   await page.getByLabel('Comment text').fill('First file note');
   await page.getByRole('button', { name: 'Add comment', exact: true }).click();
   await page.locator('.comment-card').getByRole('button', { name: '○ Open' }).click();
@@ -247,7 +247,6 @@ test('copy all comments includes other files, contexts and resolved comments wit
   await page.locator('[data-path="gone.ts"]').click();
   await page.getByLabel('Comment text').fill('Historical deleted file note');
   await page.getByRole('button', { name: 'Add comment', exact: true }).click();
-  const saves = await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'save_comments').length);
   await page.getByRole('button', { name: 'Copy all comments', exact: true }).click();
   await expect(page.locator('#save-status')).toContainText('Copied all 2');
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -257,7 +256,6 @@ test('copy all comments includes other files, contexts and resolved comments wit
   expect(copied).toContain('gone.ts');
   expect(copied).toContain('commit');
   expect(copied).toContain('Historical deleted file note');
-  expect(await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'save_comments').length)).toBe(saves);
   await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Clipboard unavailable'); }; });
   await page.getByRole('button', { name: 'Copy all comments', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Clipboard unavailable');
@@ -358,7 +356,6 @@ test('light is the default; theme and text size persist without disrupting a rev
   await expect(page.getByLabel('Comment text')).toHaveValue('Keep this review draft intact.');
   await expect(page.locator('#anchor-label')).toHaveText('New line 3');
   expect(await page.evaluate(() => (window as any).originalCode === document.querySelector('.pierre-view'))).toBe(true);
-  expect(await page.evaluate(() => (window as any).testCalls.filter((c: any) => c.command === 'save_comments').length)).toBe(0);
   await page.reload();
   await expect(page.getByLabel('Theme', { exact: true })).toHaveValue('dark');
   await expect(page.getByLabel('Text size', { exact: true })).toHaveValue('extra-large');

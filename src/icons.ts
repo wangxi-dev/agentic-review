@@ -4,7 +4,7 @@ const assets = import.meta.glob('./assets/pierre/*.svg', { query: '?raw', import
 const names = {
   folder: 'folder', file: 'file', typescript: 'lang-typescript', javascript: 'lang-javascript',
   python: 'lang-python', rust: 'lang-rust', markdown: 'lang-markdown', json: 'braces', image: 'image',
-  open: 'IconFolderOpen', copy: 'IconCopy', export: 'IconFileExport', refresh: 'IconRefresh',
+  open: 'IconFolderOpen', copy: 'IconCopy', refresh: 'IconRefresh',
   commit: 'IconCommit', diff: 'IconDiffUnified', folders: 'IconFolders',
   source: 'IconCode', preview: 'IconEye', comment: 'IconComment',
 } as const;
@@ -23,7 +23,7 @@ export function fileIcon(path: string): HTMLElement {
 }
 export function connectIcons(): void {
   const controls: Record<string, IconName> = {
-    'open-folder': 'open', 'welcome-open': 'open', 'copy-comments': 'copy', export: 'export', refresh: 'refresh',
+    'open-folder': 'open', 'welcome-open': 'open', 'copy-comments': 'copy', refresh: 'refresh',
   };
   for (const [id, name] of Object.entries(controls)) {
     const button = document.getElementById(id);
